@@ -97,6 +97,40 @@ impl Input {
             .map_err(|e| Error::new(at, e.to_string()))
     }
 
+    pub fn graphic_file(&self, name: &str, dirs: &[PathBuf], at: usize) -> Result<PathBuf> {
+        let path = Path::new(name.trim());
+        if path.as_os_str().is_empty() || path.is_absolute() || name.contains('\\') {
+            return Err(Error::new(at, "expected a literal relative image path"));
+        }
+        let extensions = ["png", "jpg", "jpeg"];
+        let candidates = if let Some(ext) = path.extension() {
+            if !extensions.iter().any(|s| ext.eq_ignore_ascii_case(s)) {
+                return Err(Error::new(at, "supported image formats are PNG and JPEG"));
+            }
+            vec![path.to_owned()]
+        } else {
+            extensions
+                .iter()
+                .map(|ext| path.with_extension(ext))
+                .collect()
+        };
+        for candidate in &candidates {
+            for dir in std::iter::once(Path::new("")).chain(dirs.iter().map(PathBuf::as_path)) {
+                let file = dir.join(candidate);
+                if self.project_has(&file, at)? {
+                    return self.project_file(&file, at);
+                }
+            }
+        }
+        if path.extension().is_none() {
+            return Err(Error::new(
+                at,
+                format!("image {name} not found (tried .png, .jpg and .jpeg)"),
+            ));
+        }
+        self.project_file(path, at)
+    }
+
     pub fn project_file(&self, path: &Path, at: usize) -> Result<PathBuf> {
         if path.is_absolute()
             || path.as_os_str().is_empty()

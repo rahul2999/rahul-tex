@@ -16,8 +16,9 @@ Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It impleme
 | [Slides](../tests/fixtures/documents/slides.tex) | Basic Beamer title pages and titled frames in 4:3 or 16:9 format. A frame that exceeds one page produces a build error | Themes, overlays, navigation bars, notes and automatic frame splitting |
 | [Data sheet](../tests/fixtures/documents/data.tex) | Block `tabular` with left, centered and right-aligned columns, inline cell styles and horizontal rules, including inside `center` | Paragraph-width columns, multirow or multicolumn cells, floating tables, multipage tables |
 | [Local template](../tests/fixtures/documents/template.tex) | A project-local `.sty` file can declare its package and format, load supported dependencies and define macros. Repeated loads run once | Custom document classes, arbitrary TeX primitives and general-purpose package execution |
-| [Signal plates](../tests/fixtures/documents/plates.tex) | Four pages with different margins, named layout reuse, rotations in both directions, ordered scaling, centered images and continuous page numbers | Rotated text or tables, layout changes within a minipage, custom paper sizes mid-document |
-| [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | JPEG, SVG, PDF inclusion, floating figures, captions, cropping and color-profile handling |
+| [Signal plates](../tests/fixtures/documents/plates.tex) | Four pages with different margins, named layout reuse, rotations in both directions, ordered scaling, centered images and continuous page numbers | Layout changes within a minipage, custom paper sizes mid-document |
+| [Harbor signal card](../tests/fixtures/documents/signals.tex) | Inline angled text, a sideways `tabular` with vector rules and a progressive JPEG placed at two sizes | Paragraphs and page breaks inside rotated boxes, EXIF auto-orientation, ICC color management |
+| [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | SVG, PDF inclusion, floating figures, captions, cropping and color-profile handling |
 
 ## Source files and graphics
 
@@ -37,13 +38,15 @@ A package must use commands the standalone compiler implements. Unknown packages
 | `xcolor` and `color` | Define colors with `\definecolor` using HTML, RGB (0–255), rgb (0–1), gray or cmyk. Name a mix with `\colorlet{tide}{blue!75!black}`. Apply it with `\textcolor{tide}{...}` or `{\color{tide}...}`. |
 | `url` | `\url{...}` sets a literal URL in monospace. Percent escapes, underscores and fragments are preserved, and long addresses can wrap at punctuation. |
 | `hyperref` | `\href` and `\url` create external links. Use `\nolinkurl` for an unlinked address. Set `colorlinks`, `urlcolor`, `hidelinks`, `pdftitle` and `pdfauthor` as package options or with `\hypersetup`. |
-| `graphicx` | `\graphicspath{{images/}{figures/}}` adds project-relative PNG directories in search order. `\includegraphics[width=60pt,height=18pt,keepaspectratio]{signal}` fits the image within both bounds. |
+| `graphicx` | `\graphicspath{{images/}{figures/}}` adds project-relative image directories in search order. `\includegraphics[width=60pt,height=18pt,keepaspectratio]{signal}` fits the image within both bounds. |
 | `booktabs` | Use `\toprule`, `\midrule`, `\bottomrule` or `\addlinespace` in block `tabular` environments. `\cmidrule(lr){2-3}` draws a trimmed rule across columns 2 and 3. Adjacent rules share a baseline. |
 | `amsmath` | `\DeclareMathOperator{\rank}{rank}` declares an upright operator. Use `\operatorname{dim}` inline or `\text{for both stations}` for words and spaces within a formula. |
 
 Input files must resolve inside the project directory. Per build, the compiler permits up to 4 MiB of included text, 4,095 file inclusions and 64 active source files including the main document. Nest chapters with `\input` inside `\include`.
 
-For an image, load `graphicx` and put `\includegraphics[width=0.5\linewidth]{parts/signal.png}` in its own paragraph. A static PNG can use grayscale, RGB, a palette or an alpha channel. Samples are normalized to eight bits per component. Each file and its decoded pixels must fit within 32 MiB each, with 64 MiB of decoded images per build. Widths, heights and path resolution also work inside centered blocks. A document can ship its PNGs alongside its sources.
+For an image, load `graphicx` and put `\includegraphics[width=0.5\linewidth]{parts/signal.png}` in its own paragraph. A static PNG can use grayscale, RGB, a palette or an alpha channel. Samples are normalized to eight bits per component. Each file and its decoded pixels must fit within 32 MiB each, with 64 MiB of decoded images per build. Widths, heights and path resolution also work inside centered blocks. A document can ship its images alongside its sources.
+
+Use `\includegraphics{parts/channel-key.jpg}` for a JPEG. Explicit `.jpg` and `.jpeg` extensions are case-insensitive. For an extensionless name the compiler tries `.png`, `.jpg` and `.jpeg` in that order. For each extension it searches the document directory and then the directories in `\graphicspath`. The CLI validates 8-bit sequential and progressive DCT images in grayscale, RGB and CMYK, and embeds the original compressed stream once per resolved path. JFIF density sets the natural width and height, with a 72 dpi fallback. The 64 MiB build budget charges the larger of a JPEG's compressed and decoded sizes.
 
 ### Changing the layout between pages
 
@@ -51,11 +54,13 @@ At document level, `\newgeometry{left=36mm,right=12mm,top=25mm,bottom=22mm}` fin
 
 Use `\savegeometry{plate}` to remember the current layout without interrupting the page. `\loadgeometry{plate}` and `\restoregeometry` start the next page with the saved and preamble layouts respectively. Consecutive switches before any content use the last selected layout.
 
-### Rotating PNG images
+### Rotating text, tables and images
 
 The order of `graphicx` options matters. In `\includegraphics[width=90pt,angle=90]{signal}` the unrotated image gets the specified width. In `\includegraphics[angle=90,width=90pt]{signal}` the width applies to the rotated box. Positive angles turn counterclockwise. Use `totalheight` to size the entire box when rotation puts part or all of the image below the text baseline.
 
-`\rotatebox[origin=c]{-30}{\includegraphics{signal}}` turns a single PNG 30 degrees clockwise about its center. The default pivot is the left end of the baseline. `origin` accepts center, edge and corner positions, including `lt` (top left), `rb` (bottom right) and `lB` (left baseline). Each placement reuses the original PNG and its transparency mask. [Example source](../tests/fixtures/documents/plates.tex)
+`\rotatebox[origin=c]{-30}{\includegraphics{signal}}` turns an image 30 degrees clockwise about its center. The default pivot is the left end of the baseline. `origin` accepts center, edge and corner positions, including `lt` (top left), `rb` (bottom right) and `lB` (left baseline). The compiler reuses each image resource, including any PNG transparency mask. [Image rotation example](../tests/fixtures/documents/plates.tex)
+
+`\rotatebox[origin=c]{25}{\textbf{inbound}}` places an unbreakable box in a line. The surrounding text uses its rotated width, height and depth. To turn an entire table, enclose `\begin{tabular}…\end{tabular}` in the last argument. Individual cells can also contain rotated labels. The compiler measures resolved text and cells before rotation, preserves selectable glyphs and vector rules, and moves link hit areas with their labels. [Text and table example](../tests/fixtures/documents/signals.tex)
 
 ## Equations and citations
 
@@ -80,7 +85,7 @@ The style interpreter limits nesting, instructions and string processing per bui
 
 ## How to interpret the comparisons
 
-The [document checks](../benchmarks/documents.py) build the same fourteen sources with Rahul TeX, pdfLaTeX and Tectonic. They check the expected body text in page order, reference and citation values, equation alignment, fraction placement, matrix geometry and root-index positions, page count, slide dimensions, the CV's external link, the raster image and transparency mask, and the package example's paper size, title, URL target, text colors and scaled image size. For the signal plates they also measure the page margins, footer positions and colored panels in the rendered rotations. Rust integration tests also compile every source as both file types and compare the resulting PDFs byte for byte. Margins, fonts, whitespace and class styling can differ across engines.
+The [document checks](../benchmarks/documents.py) build the same fifteen sources with Rahul TeX, pdfLaTeX and Tectonic. They check the expected body text in page order, reference and citation values, equation alignment, fraction placement, matrix geometry and root-index positions, page count, slide dimensions, the CV's external link, the raster image and transparency mask, and the package example's paper size, title, URL target, text colors and scaled image size. For the signal plates they also measure the page margins, footer positions and colored panels in the rendered rotations. The signal card checks the angled label, rotated cell positions and byte-identical JPEG extraction at both scales. Rust integration tests also compile every source as both file types and compare the resulting PDFs byte for byte. Margins, fonts, whitespace and class styling can differ across engines.
 
 The broader compatibility targets have different foundations. pdfLaTeX runs the LaTeX format on pdfTeX with the classes, fonts and packages installed in a TeX distribution. Tectonic uses a XeTeX-derived engine, a versioned resource bundle, native Unicode/OpenType support and automatic TeX and BibTeX reruns. A package can implement its own language using TeX macros and primitives. Full package compatibility requires those execution semantics as well as the commands visible in a document.
 

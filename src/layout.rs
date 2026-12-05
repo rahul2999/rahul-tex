@@ -176,6 +176,10 @@ pub enum Block {
 }
 #[derive(Clone)]
 pub enum Mark {
+    Rotated {
+        placement: crate::graphics::Placement,
+        marks: std::rc::Rc<Page>,
+    },
     Delimiter {
         color: Option<crate::color::Rgb>,
         ch: char,
@@ -446,7 +450,7 @@ fn table(
     a: &Article,
     x: f64,
     width: f64,
-) -> Result<Row, &'static str> {
+) -> Result<(f64, Row), &'static str> {
     let pad = 6. * 72. / 72.27;
     let mut widths = vec![0_f64; columns.len()];
     let measure = |cell: &[Glyph]| cell.iter().map(|g| g.width()).sum::<f64>();
@@ -559,10 +563,74 @@ fn table(
         }
     }
     let (height, baseline, marks) = pack(rows, leading);
-    Ok(Row::Ink {
-        height,
-        baseline,
-        marks,
+    Ok((
+        natural,
+        Row::Ink {
+            height,
+            baseline,
+            marks,
+        },
+    ))
+}
+
+/// Measure the horizontal contents at natural size before applying the rotation.
+pub fn rotated_box(
+    blocks: &[Block],
+    a: &Article,
+    degrees: f64,
+    origin: crate::graphics::Origin,
+) -> Result<math::MathBox, &'static str> {
+    let mut body = math::MathBox::default();
+    for block in blocks {
+        let part = match block {
+            Block::Text(text) => math::MathBox::from_glyphs(text),
+            Block::Table(columns, rows) => {
+                let (width, row) = table(columns, rows, a, 0., f64::INFINITY)?;
+                let Row::Ink {
+                    height, mut marks, ..
+                } = row
+                else {
+                    unreachable!()
+                };
+                // Default tabular alignment centers the box on the math axis.
+                let ascent = height * 0.5 + 0.25 * a.font_size(r"\normalsize");
+                for m in &mut marks {
+                    m.y -= ascent;
+                }
+                math::MathBox {
+                    width,
+                    ascent,
+                    descent: height - ascent,
+                    marks,
+                }
+            }
+            _ => return Err("rotatebox requires inline text, a tabular or a graphic"),
+        };
+        body.place(part, body.width, 0.);
+    }
+    let mut placement = crate::graphics::Placement {
+        width: body.width,
+        height: body.ascent + body.descent,
+        depth: body.descent,
+        matrix: [1., 0., 0., 1., 0., 0.],
+    };
+    // Child marks are expressed in PDF coordinates relative to the original box bottom.
+    for m in &mut body.marks {
+        m.y = body.descent - m.y;
+    }
+    placement.rotate(degrees, origin);
+    Ok(math::MathBox {
+        width: placement.width,
+        ascent: placement.height - placement.depth,
+        descent: placement.depth,
+        marks: vec![Positioned {
+            x: 0.,
+            y: placement.depth,
+            mark: Mark::Rotated {
+                placement,
+                marks: std::rc::Rc::new(body.marks),
+            },
+        }],
     })
 }
 
@@ -728,7 +796,7 @@ fn rows_for(
                 {
                     rows.push(Row::Gap(0.5 * a.font_size(r"\normalsize")));
                 }
-                rows.push(table(columns, contents, a, x, width)?);
+                rows.push(table(columns, contents, a, x, width)?.1);
                 if matches!(contents.last(), Some(TableRow::Rule { .. }))
                     && matches!(blocks.get(i + 1), Some(Block::Text(_)))
                 {
@@ -763,7 +831,8 @@ fn rows_for(
                                     | Mark::Delimiter { width, .. }
                                     | Mark::Radical { width, .. }
                                     | Mark::Rule { width, .. } => width,
-                                    Mark::Image { placement, .. } => placement.width,
+                                    Mark::Image { placement, .. }
+                                    | Mark::Rotated { placement, .. } => placement.width,
                                 }
                             })
                             .fold(x, f64::max);

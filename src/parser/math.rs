@@ -101,6 +101,17 @@ impl Parser<'_> {
                 self.input.expect("}")?;
                 return Ok(content);
             }
+            r"\rotatebox" if self.article.graphics => {
+                let mut rotated = Flow::default();
+                self.rotate_box(&mut rotated, style, depth, t.at)?;
+                if !rotated.blocks.is_empty() || rotated.text.iter().any(|g| g.c == '\0') {
+                    return Err(Error::new(
+                        t.at,
+                        "a rotated math atom requires text or a table without references",
+                    ));
+                }
+                return Ok(rotated.text);
+            }
             r"\text" if self.article.amsmath => {
                 self.input.spaces();
                 self.input.expect("{")?;

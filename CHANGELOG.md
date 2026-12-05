@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `\rotatebox` for inline text and `tabular` tables, including rotated labels in cells. `\includegraphics` now embeds grayscale, RGB and CMYK JPEGs and reuses the compressed image across placements.
+
 - Added mid-document margin changes, saved page layouts and restoration through `geometry`. PNG graphics can now rotate by a specified angle, scale before or after rotation and use a chosen rotation origin.
 
 - Added native support for scoped colors and mixes, literal and clickable URLs, preamble page geometry, PNG search paths and proportional scaling, trimmed `booktabs` column rules, and named math operators and text in equations.

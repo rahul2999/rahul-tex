@@ -85,7 +85,9 @@ fn main() -> ExitCode {
             concat!(
                 include_str!("../assets/compression-licenses.txt"),
                 "\n",
-                include_str!("../assets/png-licenses.txt")
+                include_str!("../assets/png-licenses.txt"),
+                "\nJPEG decoder (MIT license)\n",
+                include_str!("../vendor/jpeg-decoder/LICENSE-MIT")
             )
         ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),

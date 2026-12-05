@@ -45,9 +45,54 @@ fn standard_resource(face: Face) -> usize {
     }
 }
 
+// PDF affine transforms map each box's local coordinates into its parent.
+#[derive(Clone, Copy, PartialEq)]
+struct Transform([f64; 6]);
+impl Transform {
+    const IDENTITY: Self = Self([1., 0., 0., 1., 0., 0.]);
+    fn point(self, x: f64, y: f64) -> (f64, f64) {
+        let [a, b, c, d, e, f] = self.0;
+        (a * x + c * y + e, b * x + d * y + f)
+    }
+    fn then_child(self, child: [f64; 6]) -> Self {
+        let [a, b, c, d, _, _] = self.0;
+        let [u, v, w, z, x, y] = child;
+        let (e, f) = self.point(x, y);
+        Self([
+            a * u + c * v,
+            b * u + d * v,
+            a * w + c * z,
+            b * w + d * z,
+            e,
+            f,
+        ])
+    }
+}
+
+fn visit(
+    page: &Page,
+    transform: Transform,
+    leaf: &mut impl FnMut(&crate::layout::Positioned, Transform),
+) {
+    for mark in page {
+        if let Mark::Rotated { placement, marks } = &mark.mark {
+            let mut child = placement.matrix;
+            child[4] += mark.x;
+            child[5] += mark.y;
+            visit(marks, transform.then_child(child), leaf);
+        } else {
+            leaf(mark, transform);
+        }
+    }
+}
+
 fn content(page: &Page) -> String {
     let mut stream = String::new();
-    for m in page {
+    visit(page, Transform::IDENTITY, &mut |m, transform| {
+        if transform != Transform::IDENTITY {
+            let [a, b, c, d, e, f] = transform.0;
+            writeln!(stream, "q {a:.8} {b:.8} {c:.8} {d:.8} {e:.3} {f:.3} cm").unwrap();
+        }
         let (x, y) = (m.x, m.y);
         let color = match &m.mark {
             Mark::Text { style, .. } => style.color,
@@ -55,12 +100,14 @@ fn content(page: &Page) -> String {
             | Mark::Delimiter { color, .. }
             | Mark::Radical { color, .. } => *color,
             Mark::Image { .. } => None,
+            Mark::Rotated { .. } => unreachable!(),
         };
         if let Some(color) = color {
             let [r, g, b] = color.map(|v| f64::from(v) / 255.);
             writeln!(stream, "q {r:.4} {g:.4} {b:.4} rg {r:.4} {g:.4} {b:.4} RG").unwrap();
         }
         match &m.mark {
+            Mark::Rotated { .. } => unreachable!(),
             Mark::Delimiter {
                 ch,
                 scale_x,
@@ -142,7 +189,10 @@ fn content(page: &Page) -> String {
         if color.is_some() {
             stream.push_str("Q\n");
         }
-    }
+        if transform != Transform::IDENTITY {
+            stream.push_str("Q\n");
+        }
+    });
     stream
 }
 
@@ -155,11 +205,11 @@ fn stream_object(data: &[u8], attributes: &str) -> Vec<u8> {
     } else {
         (data, "")
     };
-    let mut object = format!(
-        "<< /Length {}{attributes}{filter} >>\nstream\n",
-        bytes.len()
-    )
-    .into_bytes();
+    encoded_stream(bytes, &format!("{attributes}{filter}"))
+}
+
+fn encoded_stream(bytes: &[u8], attributes: &str) -> Vec<u8> {
+    let mut object = format!("<< /Length {}{attributes} >>\nstream\n", bytes.len()).into_bytes();
     object.extend_from_slice(bytes);
     object.extend_from_slice(b"\nendstream");
     object
@@ -222,25 +272,27 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     let mut embedded = BTreeMap::new();
     let mut uses_icons = false;
     let mut uses_radical = false;
-    for mark in pages.iter().flatten() {
-        if matches!(mark.mark, Mark::Delimiter { .. }) {
-            standard[0] = true;
-        }
-        if matches!(mark.mark, Mark::Radical { .. }) {
-            uses_radical = true;
-        }
-        if let Mark::Text { style, text, .. } = &mark.mark {
-            if text.chars().next().is_some_and(icon) {
-                uses_icons = true;
-            } else if let Some(font) = latin_modern(*style) {
-                let (_, codes) = embedded
-                    .entry(font.resource)
-                    .or_insert_with(|| (font, BTreeSet::new()));
-                codes.extend(text.chars().map(|c| (Font::index(c) + 32) as u8));
-            } else {
-                standard[standard_resource(style.face) - 1] = true;
+    for page in pages {
+        visit(page, Transform::IDENTITY, &mut |mark, _| {
+            if matches!(mark.mark, Mark::Delimiter { .. }) {
+                standard[0] = true;
             }
-        }
+            if matches!(mark.mark, Mark::Radical { .. }) {
+                uses_radical = true;
+            }
+            if let Mark::Text { style, text, .. } = &mark.mark {
+                if text.chars().next().is_some_and(icon) {
+                    uses_icons = true;
+                } else if let Some(font) = latin_modern(*style) {
+                    let (_, codes) = embedded
+                        .entry(font.resource)
+                        .or_insert_with(|| (font, BTreeSet::new()));
+                    codes.extend(text.chars().map(|c| (Font::index(c) + 32) as u8));
+                } else {
+                    standard[standard_resource(style.face) - 1] = true;
+                }
+            }
+        });
     }
     for (i, font) in standard_fonts
         .iter()
@@ -281,23 +333,41 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
             " /Type /XObject /Subtype /Image /Width {} /Height {} /BitsPerComponent 8",
             image.width, image.height
         );
-        let mut mask = String::new();
-        if !image.alpha.is_empty() {
-            objects.push(stream_object(
-                &image.alpha,
-                &format!("{attrs} /ColorSpace /DeviceGray"),
-            ));
-            mask = format!(" /SMask {} 0 R", objects.len());
-        }
-        let space = if image.gray {
-            "/DeviceGray"
-        } else {
-            "/DeviceRGB"
+        use crate::graphics::ImageData;
+        let object = match &image.data {
+            ImageData::Png {
+                gray,
+                pixels,
+                alpha,
+            } => {
+                let mut mask = String::new();
+                if !alpha.is_empty() {
+                    objects.push(stream_object(
+                        alpha,
+                        &format!("{attrs} /ColorSpace /DeviceGray"),
+                    ));
+                    mask = format!(" /SMask {} 0 R", objects.len());
+                }
+                let space = if *gray { "/DeviceGray" } else { "/DeviceRGB" };
+                stream_object(pixels, &format!("{attrs} /ColorSpace {space}{mask}"))
+            }
+            ImageData::Jpeg {
+                bytes,
+                space,
+                inverted,
+            } => {
+                let decode = if *inverted {
+                    " /Decode [1 0 1 0 1 0 1 0]"
+                } else {
+                    ""
+                };
+                encoded_stream(
+                    bytes,
+                    &format!("{attrs} /Filter /DCTDecode /ColorSpace {space}{decode}"),
+                )
+            }
         };
-        objects.push(stream_object(
-            &image.pixels,
-            &format!("{attrs} /ColorSpace {space}{mask}"),
-        ));
+        objects.push(object);
         write!(images, " /Im{i} {} 0 R", objects.len()).unwrap();
     }
     if !images.is_empty() {
@@ -306,7 +376,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     let mut kids = String::new();
     for page in pages {
         let mut annots = String::new();
-        for m in page {
+        visit(page, Transform::IDENTITY, &mut |m, transform| {
             if let Mark::Text { style, width, .. } = &m.mark {
                 if let Some(link) = style.link {
                     let uri = &a.links[link];
@@ -314,6 +384,18 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                     let (left, right) = (m.x, m.x + width);
                     let bottom = m.y - style.size * 0.2;
                     let top = m.y + style.size * 0.93;
+                    let corners = [(left, bottom), (left, top), (right, bottom), (right, top)]
+                        .map(|(x, y)| transform.point(x, y));
+                    let left = corners.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+                    let right = corners
+                        .iter()
+                        .map(|p| p.0)
+                        .fold(f64::NEG_INFINITY, f64::max);
+                    let bottom = corners.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+                    let top = corners
+                        .iter()
+                        .map(|p| p.1)
+                        .fold(f64::NEG_INFINITY, f64::max);
                     let target = literal(uri);
                     objects.push(format!(
                         "<< /Type /Annot /Subtype /Link /Rect [{left:.3} {bottom:.3} {right:.3} {top:.3}] \
@@ -321,7 +403,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                     ).into_bytes());
                 }
             }
-        }
+        });
         let id = objects.len() + 1;
         write!(kids, "{id} 0 R ").unwrap();
         objects.push(

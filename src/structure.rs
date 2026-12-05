@@ -6,6 +6,17 @@ use std::collections::HashMap;
 pub enum Target {
     Heading(String),
     Citation(String),
+    Rotation {
+        content: Vec<Block>,
+        nested: Vec<(Target, usize)>,
+        degrees: f64,
+        origin: crate::graphics::Origin,
+    },
+}
+
+enum Value {
+    Number(String),
+    Box(crate::layout::math::MathBox),
 }
 
 #[derive(Default)]
@@ -62,6 +73,30 @@ impl Structure {
         Ok(())
     }
 
+    pub fn reference_count(&self) -> usize {
+        self.references.len()
+    }
+
+    pub fn defer_rotation(
+        &mut self,
+        start: usize,
+        content: Vec<Block>,
+        degrees: f64,
+        origin: crate::graphics::Origin,
+        at: usize,
+    ) {
+        let nested = self.references.split_off(start);
+        self.reference(
+            Target::Rotation {
+                content,
+                nested,
+                degrees,
+                origin,
+            },
+            at,
+        );
+    }
+
     pub fn reference(&mut self, key: Target, at: usize) {
         self.references.push((key, at));
     }
@@ -77,48 +112,79 @@ impl Structure {
         self.citations.clone()
     }
 
-    pub fn resolve(self, blocks: &mut [Block], mut entries: Option<Vec<Block>>) -> Result<()> {
+    pub fn resolve(
+        mut self,
+        blocks: &mut [Block],
+        entries: Option<Vec<Block>>,
+        article: &crate::article::Article,
+    ) -> Result<()> {
         if self.references.is_empty() && entries.is_none() {
             return Ok(());
         }
-        // The parser emits one reserved NUL glyph per reference, in reading order.
-        // Keep its style so references wrap and measure like their final digits.
-        let mut numbers = Vec::with_capacity(self.references.len());
-        for (key, at) in self.references {
-            numbers.push(match key {
-                Target::Heading(name) => self
-                    .labels
-                    .get(&name)
-                    .ok_or_else(|| Error::new(at, format!("undefined reference {name}")))?,
-                Target::Citation(name) => self
-                    .citations
-                    .get(&name)
-                    .ok_or_else(|| Error::new(at, format!("undefined citation {name}")))?,
-            });
+        let targets = std::mem::take(&mut self.references);
+        self.resolve_content(blocks, targets, entries, article)
+    }
+
+    // A rotation containing forward references must use the final glyph widths.
+    fn resolve_content(
+        &self,
+        blocks: &mut [Block],
+        targets: Vec<(Target, usize)>,
+        mut entries: Option<Vec<Block>>,
+        article: &crate::article::Article,
+    ) -> Result<()> {
+        let mut values = Vec::with_capacity(targets.len());
+        for (target, at) in targets {
+            let value = match target {
+                Target::Heading(name) => Value::Number(
+                    self.labels
+                        .get(&name)
+                        .ok_or_else(|| Error::new(at, format!("undefined reference {name}")))?
+                        .clone(),
+                ),
+                Target::Citation(name) => Value::Number(
+                    self.citations
+                        .get(&name)
+                        .ok_or_else(|| Error::new(at, format!("undefined citation {name}")))?
+                        .clone(),
+                ),
+                Target::Rotation {
+                    mut content,
+                    nested,
+                    degrees,
+                    origin,
+                } => {
+                    self.resolve_content(&mut content, nested, None, article)?;
+                    Value::Box(
+                        crate::layout::rotated_box(&content, article, degrees, origin)
+                            .map_err(|msg| Error::new(at, msg))?,
+                    )
+                }
+            };
+            values.push(value);
         }
-        fn substitute<'a>(glyphs: &mut Vec<Glyph>, numbers: &mut impl Iterator<Item = &'a String>) {
+        fn substitute(glyphs: &mut Vec<Glyph>, values: &mut impl Iterator<Item = Value>) {
             if !glyphs.iter().any(|g| g.c == '\0') {
                 return;
             }
             let mut resolved = Vec::with_capacity(glyphs.len());
             for g in glyphs.drain(..) {
                 if g.c == '\0' {
-                    resolved.extend(
-                        numbers
-                            .next()
-                            .expect("reference glyph")
-                            .chars()
-                            .map(|c| Glyph::new(c, g.style)),
-                    );
+                    match values.next().expect("reference glyph") {
+                        Value::Number(n) => {
+                            resolved.extend(n.chars().map(|c| Glyph::new(c, g.style)))
+                        }
+                        Value::Box(body) => resolved.push(Glyph::formula(body, g.style)),
+                    }
                 } else {
                     resolved.push(g);
                 }
             }
             *glyphs = resolved;
         }
-        fn replace<'a>(
+        fn replace(
             blocks: &mut [Block],
-            numbers: &mut impl Iterator<Item = &'a String>,
+            values: &mut impl Iterator<Item = Value>,
             entries: &mut Option<Vec<Block>>,
         ) {
             for block in blocks {
@@ -126,12 +192,12 @@ impl Structure {
                     Block::Bibliography => {
                         *block = Block::List(entries.take().expect("loaded bibliography"))
                     }
-                    Block::Text(glyphs) => substitute(glyphs, numbers),
+                    Block::Text(glyphs) => substitute(glyphs, values),
                     Block::Table(_, rows) => {
                         for row in rows {
                             if let crate::layout::TableRow::Cells(cells) = row {
                                 for cell in cells {
-                                    substitute(cell, numbers);
+                                    substitute(cell, values);
                                 }
                             }
                         }
@@ -140,12 +206,12 @@ impl Structure {
                     | Block::Frame(children)
                     | Block::Center(children)
                     | Block::List(children)
-                    | Block::Mini(_, children) => replace(children, numbers, entries),
+                    | Block::Mini(_, children) => replace(children, values, entries),
                     _ => {}
                 }
             }
         }
-        replace(blocks, &mut numbers.into_iter(), &mut entries);
+        replace(blocks, &mut values.into_iter(), &mut entries);
         Ok(())
     }
 }

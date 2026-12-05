@@ -1,18 +1,30 @@
-//! Decode a static PNG once and reuse its PDF image object at every placement.
+//! Validate project images once and reuse the same PDF object at every placement.
 use crate::article::dimension;
 use crate::input::{Error, Result};
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufRead, BufReader, Read};
+const LIMIT: usize = 32 << 20;
 use std::path::{Path, PathBuf};
 
 pub struct Image {
     pub width: u32,
     pub height: u32,
-    pub gray: bool,
-    pub pixels: Vec<u8>,
-    pub alpha: Vec<u8>,
+    pub data: ImageData,
     natural: (f64, f64),
+}
+
+pub enum ImageData {
+    Png {
+        gray: bool,
+        pixels: Vec<u8>,
+        alpha: Vec<u8>,
+    },
+    Jpeg {
+        bytes: Vec<u8>,
+        space: &'static str,
+        inverted: bool,
+    },
 }
 
 #[derive(Default)]
@@ -27,69 +39,181 @@ impl Images {
         if let Some(id) = self.paths.get(path) {
             return Ok(*id);
         }
-        const LIMIT: usize = 32 << 20;
         let fail = |message: String| Error::new(at, format!("{}: {message}", path.display()));
         let file = File::open(path).map_err(|e| fail(e.to_string()))?;
+        let limit = LIMIT.min((64 << 20) - self.decoded);
         if file.metadata().map_err(|e| fail(e.to_string()))?.len() > LIMIT as u64 {
-            return Err(fail("PNG file exceeds 32 MiB".into()));
+            return Err(fail("image file exceeds 32 MiB".into()));
         }
-        let mut decoder =
-            png::Decoder::new_with_limits(BufReader::new(file), png::Limits { bytes: LIMIT });
-        decoder.set_transformations(png::Transformations::normalize_to_color8());
-        decoder.set_ignore_text_chunk(true);
-        decoder.set_ignore_iccp_chunk(true);
-        let mut reader = decoder.read_info().map_err(|e| fail(e.to_string()))?;
-        let info = reader.info();
-        if info.animation_control.is_some() {
-            return Err(fail("animated PNGs are unsupported".into()));
-        }
-        let (w, h) = (info.width, info.height);
-        let size = reader
-            .output_buffer_size()
-            .filter(|&n| n <= LIMIT && n <= (64 << 20) - self.decoded)
-            .ok_or_else(|| fail("decoded image budget exceeded".into()))?;
-        let natural = match info.pixel_dims {
-            Some(d) if d.unit == png::Unit::Meter && d.xppu > 0 && d.yppu > 0 => (
-                f64::from(w) * 72. / (0.0254 * f64::from(d.xppu)),
-                f64::from(h) * 72. / (0.0254 * f64::from(d.yppu)),
-            ),
-            _ => (f64::from(w), f64::from(h)),
+        let mut reader = BufReader::new(file);
+        let jpeg_name = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg"));
+        let is_jpeg = jpeg_name
+            || reader
+                .fill_buf()
+                .map_err(|e| fail(e.to_string()))?
+                .starts_with(&[0xff, 0xd8]);
+        let (image, cost) = if is_jpeg {
+            read_jpeg(reader, limit).map_err(fail)?
+        } else {
+            read_png(reader, limit).map_err(fail)?
         };
-        let mut pixels = vec![0; size];
-        let data = reader
-            .next_frame(&mut pixels)
-            .map_err(|e| fail(e.to_string()))?;
-        reader.finish().map_err(|e| fail(e.to_string()))?;
-        use png::ColorType::*;
-        let gray = matches!(data.color_type, Grayscale | GrayscaleAlpha);
-        let mut alpha = Vec::new();
-        if matches!(data.color_type, GrayscaleAlpha | Rgba) {
-            let channels = data.color_type.samples();
-            let count = size / channels;
-            alpha.reserve(count);
-            for i in 0..count {
-                let src = i * channels;
-                alpha.push(pixels[src + channels - 1]);
-                pixels.copy_within(src..src + channels - 1, i * (channels - 1));
-            }
-            pixels.truncate(size - count);
-            if alpha.iter().all(|&a| a == 255) {
-                alpha = Vec::new();
-            }
-        }
         let id = self.items.len();
-        self.items.push(Image {
+        self.items.push(image);
+        self.paths.insert(path.to_owned(), id);
+        self.decoded += cost;
+        Ok(id)
+    }
+}
+
+fn read_png(file: BufReader<File>, limit: usize) -> std::result::Result<(Image, usize), String> {
+    let mut decoder = png::Decoder::new_with_limits(file, png::Limits { bytes: LIMIT });
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    decoder.set_ignore_text_chunk(true);
+    decoder.set_ignore_iccp_chunk(true);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let info = reader.info();
+    if info.animation_control.is_some() {
+        return Err("animated PNGs are unsupported".into());
+    }
+    let (w, h) = (info.width, info.height);
+    let size = reader
+        .output_buffer_size()
+        .filter(|&n| n <= limit)
+        .ok_or_else(|| "decoded image budget exceeded".to_owned())?;
+    let natural = match info.pixel_dims {
+        Some(d) if d.unit == png::Unit::Meter && d.xppu > 0 && d.yppu > 0 => (
+            f64::from(w) * 72. / (0.0254 * f64::from(d.xppu)),
+            f64::from(h) * 72. / (0.0254 * f64::from(d.yppu)),
+        ),
+        _ => (f64::from(w), f64::from(h)),
+    };
+    let mut pixels = vec![0; size];
+    let data = reader.next_frame(&mut pixels).map_err(|e| e.to_string())?;
+    reader.finish().map_err(|e| e.to_string())?;
+    use png::ColorType::*;
+    let gray = matches!(data.color_type, Grayscale | GrayscaleAlpha);
+    let mut alpha = Vec::new();
+    if matches!(data.color_type, GrayscaleAlpha | Rgba) {
+        let channels = data.color_type.samples();
+        let count = size / channels;
+        alpha.reserve(count);
+        for i in 0..count {
+            let src = i * channels;
+            alpha.push(pixels[src + channels - 1]);
+            pixels.copy_within(src..src + channels - 1, i * (channels - 1));
+        }
+        pixels.truncate(size - count);
+        if alpha.iter().all(|&a| a == 255) {
+            alpha = Vec::new();
+        }
+    }
+    Ok((
+        Image {
             width: w,
             height: h,
             natural,
-            gray,
-            pixels,
-            alpha,
-        });
-        self.paths.insert(path.to_owned(), id);
-        self.decoded += size;
-        Ok(id)
+            data: ImageData::Png {
+                gray,
+                pixels,
+                alpha,
+            },
+        },
+        size,
+    ))
+}
+
+fn read_jpeg(file: impl Read, limit: usize) -> std::result::Result<(Image, usize), String> {
+    use jpeg_decoder::{CodingProcess, Decoder, PixelFormat};
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > limit {
+        return Err("image budget exceeded".into());
     }
+    let mut source = bytes.as_slice();
+    let mut decoder = Decoder::new(&mut source);
+    decoder.set_max_decoding_buffer_size(limit);
+    decoder
+        .read_info()
+        .map_err(|e| format!("invalid JPEG: {e}"))?;
+    let info = decoder.info().ok_or("missing JPEG frame")?;
+    if info.coding_process == CodingProcess::Lossless {
+        return Err("expected a DCT-compressed JPEG".into());
+    }
+    let space = match info.pixel_format {
+        PixelFormat::L8 => "/DeviceGray",
+        PixelFormat::RGB24 => "/DeviceRGB",
+        PixelFormat::CMYK32 => "/DeviceCMYK",
+        _ => return Err("expected an 8-bit JPEG".into()),
+    };
+    let size = usize::from(info.width)
+        .checked_mul(usize::from(info.height))
+        .and_then(|n| n.checked_mul(info.pixel_format.pixel_bytes()))
+        .filter(|&n| n <= limit)
+        .ok_or("decoded image budget exceeded")?;
+    decoder.decode().map_err(|e| format!("invalid JPEG: {e}"))?;
+    drop(decoder);
+    let consumed = bytes.len() - source.len();
+    bytes.truncate(consumed);
+    let (density, adobe) = jpeg_metadata(&bytes);
+    let width = u32::from(info.width);
+    let height = u32::from(info.height);
+    let natural = (
+        f64::from(width) * 72. / density.0,
+        f64::from(height) * 72. / density.1,
+    );
+    let cost = size.max(bytes.len());
+    Ok((
+        Image {
+            width,
+            height,
+            natural,
+            data: ImageData::Jpeg {
+                bytes,
+                space,
+                inverted: adobe && info.pixel_format == PixelFormat::CMYK32,
+            },
+        },
+        cost,
+    ))
+}
+
+// JFIF density is per axis. An Adobe APP14 marker identifies inverted CMYK samples.
+fn jpeg_metadata(bytes: &[u8]) -> ((f64, f64), bool) {
+    let mut rest = &bytes[2..];
+    let mut density = (72., 72.);
+    let mut adobe = false;
+    while rest.first() == Some(&0xff) {
+        while let Some(tail) = rest.strip_prefix(&[0xff]) {
+            rest = tail;
+        }
+        let [marker, hi, lo, ..] = *rest else { break };
+        if matches!(marker, 0xda | 0xd9) {
+            break;
+        }
+        let end = 1 + usize::from(u16::from_be_bytes([hi, lo]));
+        let Some(payload) = rest.get(3..end) else {
+            break;
+        };
+        if marker == 0xe0 && payload.starts_with(b"JFIF\0") && payload.len() >= 12 {
+            let units = match payload[7] {
+                1 => 1.,
+                2 => 2.54,
+                _ => 0.,
+            };
+            let x = f64::from(u16::from_be_bytes([payload[8], payload[9]])) * units;
+            let y = f64::from(u16::from_be_bytes([payload[10], payload[11]])) * units;
+            if x > 0. && y > 0. {
+                density = (x, y);
+            }
+        }
+        adobe |= marker == 0xee && payload.len() >= 12 && payload.starts_with(b"Adobe");
+        rest = &rest[end..];
+    }
+    (density, adobe)
 }
 
 #[derive(Clone, Copy)]
@@ -168,6 +292,16 @@ impl Origin {
     }
 }
 
+pub fn rotation_angle(angle: &str, at: usize) -> Result<f64> {
+    let degrees = angle
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| Error::new(at, "expected a finite rotation angle in degrees"))?;
+    Ok(degrees.rem_euclid(360.))
+}
+
 #[derive(Default)]
 struct Bounds {
     width: Option<Extent>,
@@ -223,14 +357,8 @@ impl Size {
     }
 
     pub fn rotate(&mut self, angle: &str, origin: Origin, at: usize) -> Result<()> {
-        let degrees = angle
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or_else(|| Error::new(at, "expected a finite rotation angle in degrees"))?;
-        self.operations
-            .push(Operation::Rotate(degrees.rem_euclid(360.), origin));
+        let degrees = rotation_angle(angle, at)?;
+        self.operations.push(Operation::Rotate(degrees, origin));
         Ok(())
     }
 
@@ -298,7 +426,7 @@ impl Placement {
         }
     }
 
-    fn rotate(&mut self, degrees: f64, origin: Origin) {
+    pub(crate) fn rotate(&mut self, degrees: f64, origin: Origin) {
         let (sin, cos) = match degrees {
             0. => return,
             90. => (1., 0.),
@@ -338,9 +466,11 @@ mod tests {
         let image = Image {
             width: 12,
             height: 8,
-            gray: false,
-            pixels: vec![],
-            alpha: vec![],
+            data: ImageData::Png {
+                gray: false,
+                pixels: vec![],
+                alpha: vec![],
+            },
             natural: (12., 8.),
         };
         let pt = 72. / 72.27;
@@ -387,13 +517,16 @@ mod tests {
         assert_eq!(images.load(&path, 0).unwrap(), 0);
         assert_eq!(images.load(&path, 0).unwrap(), 0);
         let image = &images.items[0];
+        let ImageData::Png { pixels, alpha, .. } = &image.data else {
+            panic!("expected PNG")
+        };
         let colors = [[18, 81, 127, 255], [29, 160, 152, 180], [225, 160, 65, 90]];
         for y in 0..8 {
             for x in 0..12 {
                 let sample = colors[(x / 4 + y / 4) % 3];
                 let i = 12 * y + x;
-                assert_eq!(image.pixels[3 * i..3 * i + 3], sample[..3]);
-                assert_eq!(image.alpha[i], sample[3]);
+                assert_eq!(pixels[3 * i..3 * i + 3], sample[..3]);
+                assert_eq!(alpha[i], sample[3]);
             }
         }
     }
