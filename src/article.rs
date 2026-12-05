@@ -58,6 +58,7 @@ pub struct Article {
     pub images: crate::graphics::Images,
     pub number_pages: bool,
     pub recto_chapters: bool,
+    pub title_page: bool,
     pub size: f64,
     pub latin_modern: bool,
     pub stretch: f64,
@@ -81,6 +82,7 @@ impl Default for Article {
             bib_order: Default::default(),
             fields: HashMap::new(),
             recto_chapters: false,
+            title_page: false,
             internal_links: HashMap::new(),
             contents_name: "Contents".into(),
             footnotes: Vec::new(),
@@ -206,6 +208,14 @@ impl Macro {
 }
 
 impl Article {
+    pub fn paragraph_gap(&self) -> f64 {
+        if self.parskip {
+            0.5 * crate::layout::baseline_skip(self.font_size(r"\normalsize"))
+        } else {
+            0.
+        }
+    }
+
     pub fn font_size(&self, command: &str) -> f64 {
         let sizes = match self.size as u8 {
             10 => [5., 7., 8., 9., 10., 12., 14.4, 17.28, 20.74, 24.88],
@@ -247,6 +257,8 @@ impl Article {
             _ => return Err(i.error(format!("unsupported document class {class}"))),
         };
         self.number_pages = self.class.chapters();
+        self.title_page = self.class.chapters();
+        self.latin_modern = self.class.chapters();
         if self.class != Class::Article {
             self.size = 10.;
         }
@@ -275,6 +287,11 @@ impl Article {
                     self.page.height = 90. * 72. / 25.4;
                 }
                 "conference" if self.class == Class::Conference => (),
+                "titlepage" | "notitlepage"
+                    if matches!(self.class, Class::Article | Class::Report | Class::Book) =>
+                {
+                    self.title_page = opt == "titlepage";
+                }
                 "oneside" => two_sided = false,
                 "twoside" if self.class.chapters() || self.class == Class::Article => {
                     two_sided = true
@@ -297,6 +314,9 @@ impl Article {
         }
         self.two_sided = two_sided;
         self.recto_chapters = two_sided && open_right;
+        if self.class.chapters() {
+            self.list_indent = 2.5 * self.font_size(r"\normalsize");
+        }
         self.preamble_commands(i, macros, &mut packages, None)?;
         if i.needs_latin1 && !i.latin1 {
             return Err(i.error(
@@ -469,7 +489,13 @@ impl Article {
                             "tikz" if opts.is_empty() => self.tikz = true,
                             "efbox" if opts.is_empty() => self.efbox = true,
                             "natbib" if opts.is_empty() => self.natbib = true,
-                            "parskip" if opts.is_empty() || opts == "parfill" => self.parskip = true,
+                            "parskip" if opts.is_empty() || opts == "parfill" => {
+                                self.parskip = true;
+                                let gap = self.paragraph_gap();
+                                self.list_gap = gap;
+                                self.item_gap = gap;
+                                self.parsep = gap;
+                            }
                             "url" if opts.is_empty() || opts == "hyphens" => self.url = true,
                             "inputenc" if opts == "latin1" => i.latin1 = true,
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),

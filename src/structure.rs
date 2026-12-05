@@ -147,7 +147,7 @@ impl Structure {
     pub fn resolve(
         mut self,
         blocks: &mut [Block],
-        entries: Option<Vec<Block>>,
+        entries: Option<Block>,
         article: &crate::article::Article,
     ) -> Result<()> {
         if self.references.is_empty() && entries.is_none() {
@@ -162,7 +162,7 @@ impl Structure {
         &self,
         blocks: &mut [Block],
         targets: Vec<(Target, usize)>,
-        mut entries: Option<Vec<Block>>,
+        mut entries: Option<Block>,
         article: &crate::article::Article,
     ) -> Result<()> {
         let mut values = Vec::with_capacity(targets.len());
@@ -217,14 +217,12 @@ impl Structure {
         fn replace(
             blocks: &mut [Block],
             values: &mut impl Iterator<Item = Value>,
-            entries: &mut Option<Vec<Block>>,
+            entries: &mut Option<Block>,
         ) {
             for block in blocks {
                 match block {
-                    Block::Bibliography => {
-                        *block = Block::List(entries.take().expect("loaded bibliography"))
-                    }
-                    Block::Text(glyphs) | Block::Entry(_, glyphs) => substitute(glyphs, values),
+                    Block::Bibliography => *block = entries.take().expect("loaded bibliography"),
+                    Block::Text(glyphs, _) | Block::Entry(_, glyphs) => substitute(glyphs, values),
                     Block::Table(_, rows) => {
                         for row in rows {
                             if let crate::layout::TableRow::Caption(_, text) = row {
@@ -239,8 +237,11 @@ impl Structure {
                         }
                     }
                     Block::FixedBox(_, _, children)
+                    | Block::TitlePage(children)
                     | Block::WideTitle(children)
-                    | Block::Float(children)
+                    | Block::Float {
+                        contents: children, ..
+                    }
                     | Block::LetterIndent(children)
                     | Block::Frame(children)
                     | Block::Center(children)

@@ -37,16 +37,18 @@ When the entry point sits below a shared project directory, run `rahul-tex build
 
 ### Reports, tables and listings
 
-Use `\tableofcontents`, `\listoffigures` and `\listoftables` to generate lists with page numbers during compilation. `\pagenumbering{roman}`, `{Roman}` and `{arabic}` begin new numbering sections. `\appendix` switches the top-level counter to letters. `hyperref` adds clickable list entries and supports top-level `\pdfbookmark[0]{Title}{key}` outlines. `\thispagestyle{empty}` hides the current page number.
+Reports and books default to a separate title page with a hidden page number. Standard articles, reports and books accept the `titlepage` and `notitlepage` options. In one-sided documents, numbering restarts after a separate title page. Chapter openings, including the bibliography and generated lists, use the class size and line spread. Reports and books use bundled Latin Modern faces, including the 12-point roman design. Paragraph leading follows the font size in effect at the paragraph break. Built-in author–year bibliography entries use hanging indents.
+
+Use `\tableofcontents`, `\listoffigures` and `\listoftables` to generate lists with page numbers during compilation. The lists indent entries by level, wrap long titles with a hanging indent, and align page numbers at the right margin. `\pagenumbering{roman}`, `{Roman}` and `{arabic}` begin new numbering sections. `\appendix` switches the top-level counter to letters. `hyperref` adds clickable list entries and supports top-level `\pdfbookmark[0]{Title}{key}` outlines. `\thispagestyle{empty}` hides the current page number.
 
 Place a `\caption[Short title]{Full title}` and a subsequent `\label` inside `figure` or `table`. The compiler places these blocks in source order and keeps them together when they fit on a page. `\footnote{...}` reserves space at the bottom of the page that contains its marker. Split `\footnotemark` and `\footnotetext` commands are available. Cross-references inside footnotes remain a limitation.
 
 | Construct | Supported behavior |
 | --- | --- |
 | `tabular` and `tabularx` | `l`, `c`, `r`, `p{width}` and `m{width}`, vertical rules, `\cline`, `\multicolumn` with `l`, `c` or `r`, and positive `\multirow` spans. `X` columns share the available width in `tabularx`. |
-| `longtable` | Whole rows across pages, with distinct first and repeated headers and regular and final footers. A row span must fit within one section and one page. |
+| `longtable` | Whole rows across pages, including the space remaining above the first page break, with distinct first and repeated headers and regular and final footers. A row span must fit within one section and one page. |
 | `adjustbox` | `minipage=<width>` gives block content a fixed line width. Add `center` to center that box. |
-| `minted` | Literal ASCII text and native Java highlighting, with optional `linenos` and `frame=lines`. Shell escape stays disabled. |
+| `minted` | Literal ASCII text and native Java highlighting, with optional `linenos` and `frame=lines`. Source lines retain their indentation, including in centered figures. Long lines can extend into the margin. Shell escape stays disabled. |
 | `dirtree` and inline circles | Depth-numbered directory trees and a single `\tikz\draw` or `\tikz\fill` circle path. General TikZ paths remain unsupported. |
 | `IEEEtran` with `conference` | Native two-column layout, a title spanning both columns, author and affiliation blocks, abstract and keywords. Custom `.cls` execution, conference-column footnotes and full publisher styling remain gaps. |
 

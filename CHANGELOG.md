@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Report and book titles, chapter headings, contents and caption lists now use class font sizes, measured line spacing and the available page area. Contents entries preserve their hierarchy, dotted leaders and page-number alignment.
+- Improved paragraph wrapping with a 12-point Latin Modern text face and punctuation-aware spacing. Sections stay with the following text, and paragraph spacing carries through standard lists. Author–year bibliography entries use hanging indents.
+- Long tables can start in the space left on a page. Table cells reserve room below their final baseline and spanning cells respect their specified vertical rules. Code listings keep their indentation inside centered figures and put line numbers in the margin.
+
 - Added a tag-triggered GitHub Actions workflow that builds and tests the CLI for macOS arm64 and x64, Linux x64, and Windows x64. The draft release includes the CLI archives, the VS Code plugin and SHA-256 checksums.
 - Fixed Windows path handling for graphics search directories and for VS Code diagnostics in included files.
 

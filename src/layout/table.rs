@@ -2,15 +2,22 @@ use super::*;
 use crate::graphics::Extent;
 use crate::input::{Error, Result as ParseResult};
 
+pub struct SpanFormat {
+    pub align: char,
+    pub left_rule: bool,
+    pub right_rule: bool,
+}
+
 pub struct Cell {
     pub blocks: Vec<Block>,
     pub text: Vec<Glyph>,
     pub row_span: usize,
     pub cell_width: Option<Extent>,
     pub span: usize,
-    pub align: Option<char>,
+    pub format: Option<SpanFormat>,
 }
 pub struct Columns {
+    size: f64,
     pub widths: Vec<Option<Extent>>,
     align: Vec<char>,
     rules: Vec<usize>,
@@ -28,6 +35,7 @@ impl Columns {
     }
     pub fn parse(source: &str, em: f64, at: usize) -> ParseResult<Self> {
         let mut cols = Self {
+            size: em,
             widths: vec![],
             align: vec![],
             rules: vec![],
@@ -106,6 +114,7 @@ fn measure_rows(mut cursor: Cursor, rows: &[Row], leading: f64) -> Cursor {
                 let top = cursor.next_top(*baseline, leading, 0.);
                 cursor.place(top, *height, *baseline);
             }
+            Row::Heading { before, .. } => cursor.before_heading(*before),
             Row::Gap(gap) => cursor.gap += gap,
             Row::PageBreak { .. } => (),
         }
@@ -116,6 +125,7 @@ fn measure_rows(mut cursor: Cursor, rows: &[Row], leading: f64) -> Cursor {
 fn boxed(rows: Vec<Row>, leading: f64) -> Row {
     let (height, baseline, marks) = pack(rows, leading);
     Row::Ink {
+        line_size: None,
         height,
         baseline,
         marks,
@@ -144,6 +154,7 @@ fn place_spans(
                 let top = cursor.next_top(*baseline, leading, 0.);
                 cursor.place(top, *height, *baseline);
             }
+            Row::Heading { before, .. } => cursor.before_heading(*before),
             Row::Gap(gap) => cursor.gap += gap,
             Row::PageBreak { .. } => return Err("page break inside a row span"),
         }
@@ -182,6 +193,7 @@ pub(super) fn layout(
     x: f64,
     width: f64,
     page_height: f64,
+    first_page_height: f64,
 ) -> Result<(f64, Vec<Row>), &'static str> {
     let pad = 6. * 72. / 72.27;
     let measure = |text: &[Glyph]| text.iter().map(Glyph::width).sum::<f64>();
@@ -228,7 +240,7 @@ pub(super) fn layout(
     if natural > width + 0.01 && cols.target.is_none() && cols.widths.iter().all(Option::is_none) {
         return Err("table is too wide for the available space");
     }
-    let size = a.font_size(r"\normalsize");
+    let size = cols.size;
     let leading = baseline_skip(size) * a.stretch;
     let mut rows = Vec::new();
     let mut cell_rows = Vec::new();
@@ -247,8 +259,23 @@ pub(super) fn layout(
             }
             TableRow::Caption(id, text) => {
                 let start = rows.len();
-                wrap(text, x, natural, false, &mut rows)?;
-                if let Some(Row::Ink { marks, .. }) = rows.get_mut(start) {
+                // Longtable captions use a centered four-inch paragraph box.
+                let measure = natural.min(4. * 72.);
+                caption_rows(text, x + (natural - measure) / 2., measure, &mut rows)?;
+                if let Some(Row::Ink {
+                    marks,
+                    height,
+                    baseline: Some(base),
+                    ..
+                }) = rows.get_mut(start)
+                {
+                    let strut = (0.7 * leading + cols.extra) * cols.stretch;
+                    let shift = (strut - *base).max(0.);
+                    *base += shift;
+                    *height += shift;
+                    for mark in marks.iter_mut() {
+                        mark.y += shift;
+                    }
                     marks.push(Positioned {
                         x,
                         y: 0.,
@@ -263,6 +290,7 @@ pub(super) fn layout(
                 thickness,
                 after,
             } => rows.push(Row::Ink {
+                line_size: None,
                 height: before + thickness + after,
                 baseline: None,
                 marks: vec![Positioned {
@@ -298,6 +326,7 @@ pub(super) fn layout(
                     }
                 }
                 rows.push(Row::Ink {
+                    line_size: None,
                     height: em * 0.45 + thick,
                     baseline: None,
                     marks,
@@ -306,11 +335,13 @@ pub(super) fn layout(
             TableRow::Cells(cells) => {
                 let ordinal = cell_rows.len();
                 cell_rows.push(rows.len());
-                let mut ascent = size * 0.8 * cols.stretch + cols.extra;
-                let mut descent = size * 0.3 * cols.stretch;
+                let strut_height = (0.7 * leading + cols.extra) * cols.stretch;
+                let strut_depth = 0.3 * leading * cols.stretch;
+                let mut ascent = strut_height;
+                let mut descent = strut_depth;
                 let mut col = 0;
                 let mut marks = Vec::new();
-                let mut hidden = Vec::new();
+                let mut rules = Vec::new();
                 let mut middle = Vec::new();
                 for cell in cells {
                     let end = col + cell.span;
@@ -318,11 +349,30 @@ pub(super) fn layout(
                         .cell_width
                         .map_or(edges[end] - edges[col] - 2. * pad, |v| v.points(width));
                     let left = x + edges[col] + pad;
-                    let align = cell.align.unwrap_or(cols.align[col]);
+                    let align = cell.format.as_ref().map_or(cols.align[col], |f| f.align);
                     let mut parts = Vec::new();
                     if matches!(align, 'p' | 'm' | 'X') || cell.cell_width.is_some() {
                         parts = rows_for(&cell.blocks, a, left, available, a.parsep, page_height)?;
-                        wrap(&cell.text, left, available, false, &mut parts)?;
+                        // A fixed-width column can contain an unbreakable word.
+                        // Keep it as one box even when it protrudes into the padding.
+                        if !cell.text.is_empty()
+                            && cell.text.iter().all(|g| g.c.is_alphabetic() && !g.url_text)
+                            && measure(&cell.text) > available
+                        {
+                            parts.push(line(&cell.text, left, available, false, false));
+                        } else {
+                            wrap(&cell.text, left, available, false, &mut parts)?;
+                        }
+                        // The final strut protects the last baseline of a multiline
+                        // paragraph from the next row or horizontal rule.
+                        if let Some(Row::Ink {
+                            height,
+                            baseline: Some(base),
+                            ..
+                        }) = parts.last_mut()
+                        {
+                            *height = (*height).max(*base + strut_depth);
+                        }
                     } else {
                         let ink = measure(&cell.text);
                         let offset = match align {
@@ -350,7 +400,21 @@ pub(super) fn layout(
                         m.y -= baseline;
                         m
                     }));
-                    hidden.extend(col + 1..end);
+                    if let Some(format) = &cell.format {
+                        if format.left_rule {
+                            rules.push(col);
+                        }
+                        if format.right_rule {
+                            rules.push(end);
+                        }
+                    } else {
+                        rules.extend(
+                            cols.rules
+                                .iter()
+                                .copied()
+                                .filter(|&edge| edge == end || (col == 0 && edge == 0)),
+                        );
+                    }
                     col = end;
                 }
                 for m in &mut marks {
@@ -362,20 +426,21 @@ pub(super) fn layout(
                         mark.y += (height - cell_height) / 2. + baseline - ascent;
                     }
                 }
-                for &edge in &cols.rules {
-                    if !hidden.contains(&edge) {
-                        marks.push(Positioned {
-                            x: x + edges[edge] - 0.2,
-                            y: height,
-                            mark: Mark::Rectangle {
-                                width: 0.4,
-                                height,
-                                stroke: false,
-                            },
-                        });
-                    }
+                rules.sort_unstable();
+                rules.dedup();
+                for edge in rules {
+                    marks.push(Positioned {
+                        x: x + edges[edge] - 0.2,
+                        y: height,
+                        mark: Mark::Rectangle {
+                            width: 0.4,
+                            height,
+                            stroke: false,
+                        },
+                    });
                 }
                 rows.push(Row::Ink {
+                    line_size: None,
                     height,
                     baseline: Some(ascent),
                     marks,
@@ -396,26 +461,57 @@ pub(super) fn layout(
     let mut chunk = first.unwrap_or_else(|| head.clone());
     let last = last.unwrap_or_else(|| foot.clone());
     let mut result = Vec::new();
-    let mut input = rows.into_iter().peekable();
-    while input.peek().is_some() {
+    let mut input = rows.as_slice();
+    while !input.is_empty() {
         // A candidate page contains complete rows and its repeated foot.
-        let before = chunk.len();
+        let available = if result.is_empty() {
+            first_page_height
+        } else {
+            page_height
+        };
+        let mut count = 0;
         let mut cursor = measure_rows(Cursor::default(), &chunk, leading);
-        while let Some(row) = input.peek() {
+        for row in input {
             let next = measure_rows(cursor, std::slice::from_ref(row), leading);
-            let footer = if input.len() == 1 { &last } else { &foot };
-            if measure_rows(next, footer, leading).used > page_height {
+            let footer = if count + 1 == input.len() {
+                &last
+            } else {
+                &foot
+            };
+            if measure_rows(next, footer, leading).used > available {
                 break;
             }
             cursor = next;
-            chunk.push(input.next().unwrap());
+            count += 1;
         }
-        if chunk.len() == before {
+        let has_body = input[..count].iter().any(|row| {
+            matches!(
+                row,
+                Row::Ink {
+                    baseline: Some(_),
+                    ..
+                }
+            )
+        });
+        if count == 0 || (!has_body && count < input.len() && available < page_height) {
+            if available < page_height {
+                result.push(Row::PageBreak { recto: false });
+                continue;
+            }
             return Err("longtable row and head or foot are too tall for a page");
         }
-        chunk.extend(if input.len() == 0 { &last } else { &foot }.iter().cloned());
-        result.push(boxed(chunk, leading));
-        if input.len() > 0 {
+        chunk.extend_from_slice(&input[..count]);
+        input = &input[count..];
+        chunk.extend(if input.is_empty() { &last } else { &foot }.iter().cloned());
+        // A longtable chunk sits directly in the page's vertical list.
+        let (height, _, marks) = pack(chunk, leading);
+        result.push(Row::Ink {
+            line_size: None,
+            height,
+            baseline: None,
+            marks,
+        });
+        if !input.is_empty() {
             result.push(Row::PageBreak { recto: false });
         }
         chunk = head.clone();

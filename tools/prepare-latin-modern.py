@@ -14,6 +14,7 @@ from fontTools.cffLib import cffStandardStringMapping
 from fontTools.ttLib import TTFont
 
 FACES = {
+    "lmr12": "lmroman12-regular",
     "lmr10": "lmroman10-regular",
     "lmbx10": "lmroman10-bold",
     "lmri10": "lmroman10-italic",
