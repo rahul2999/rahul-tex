@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added searchable documentation with installation, first-PDF and multi-file guides, a CLI reference, and downloadable examples.
+
 - Fixed a Windows stack overflow when reporting excessively nested LaTeX input.
 
 - Updated source installation and VSIX packaging instructions. Release tooling now pins the patched minimatch dependency used to package the extension.
