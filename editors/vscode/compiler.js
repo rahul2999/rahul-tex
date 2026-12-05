@@ -1,0 +1,62 @@
+'use strict';
+
+const { execFile } = require('node:child_process');
+const fs = require('node:fs/promises');
+const { constants } = require('node:fs');
+const path = require('node:path');
+
+function within(folder, file) {
+  const relative = path.relative(folder, file);
+  return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
+}
+
+async function executable(setting) {
+  if (path.isAbsolute(setting)) return setting;
+  if (!setting || /[\\/]/.test(setting)) throw new Error('Set rahulTex.executablePath to an absolute CLI path or a name on PATH.');
+  const name = process.platform === 'win32' && !path.extname(setting) ? setting + '.exe' : setting;
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) continue;
+    const file = path.join(dir, name);
+    try {
+      await fs.access(file, constants.X_OK);
+      if ((await fs.stat(file)).isFile()) return file;
+    } catch { /* Continue searching PATH. */ }
+  }
+  throw new Error('Rahul TeX CLI was not found. Install the CLI or set rahulTex.executablePath to the built executable.');
+}
+
+async function runCompiler(kind, main, root, setting, signal) {
+  const program = await executable(setting);
+  signal.throwIfAborted();
+  const args = [kind, '--json', '--project-root', root, '--', main];
+  return new Promise((resolve, reject) => {
+    execFile(program, args, { cwd: root, signal, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+      if (signal.aborted) return reject(signal.reason);
+      if (error && error.code !== 1) {
+        const message = error.code === 2 ? 'This CLI needs support for check and --json. Rebuild or update Rahul TeX.' :
+          'Could not run the Rahul TeX CLI: ' + (error.code || error.message);
+        return reject(new Error(message));
+      }
+      let result;
+      try { result = JSON.parse(stdout); } catch { /* Explain incompatible installations below. */ }
+      const valid = result && result.ok === !error && Array.isArray(result.inputs) && result.inputs.every(file => typeof file === 'string') && Array.isArray(result.diagnostics) &&
+        result.diagnostics.every(d => d && typeof d.file === 'string' && typeof d.message === 'string') &&
+        (result.ok ? (kind === 'build' ? result.pdf === main.replace(/\.(tex|rv)$/i, '.pdf') : result.pdf === null) : result.diagnostics.length > 0);
+      if (!valid) return reject(new Error('Unexpected compiler result. Check rahulTex.executablePath and use a CLI with check and --json support.'));
+      resolve({ ...result, log: stderr.trim() });
+    });
+  });
+}
+
+// CLI columns count Unicode scalars; VS Code ranges count UTF-16 code units.
+function characterOffset(line, column) {
+  let offset = 0;
+  let n = 1;
+  for (const ch of line) {
+    if (n++ >= column) break;
+    offset += ch.length;
+  }
+  return offset;
+}
+
+module.exports = { runCompiler, characterOffset, within };

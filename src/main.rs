@@ -1,6 +1,7 @@
 mod article;
 mod bibliography;
 mod color;
+mod diagnostic;
 mod fonts;
 mod graphics;
 mod hyphenation;
@@ -12,15 +13,16 @@ mod pdf;
 mod structure;
 mod widths;
 
+use diagnostic::Diagnostic;
 use std::env;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "Usage: rahul-tex build [--project-root <directory>] <document.tex|document.rv>\nWrites a PDF beside the source file.\nUse --licenses for bundled asset notices.";
+    "Usage: rahul-tex <build|check> [--json] [--project-root <directory>] <document.tex|document.rv>\nBuild writes a PDF beside the source. Check validates without writing a PDF.\nUse --licenses for bundled asset notices.";
 
 fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // A sibling temporary file keeps the final rename on the same filesystem.
@@ -44,32 +46,86 @@ fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     ))
 }
 
-fn build(path: &Path, root: Option<&Path>) -> Result<PathBuf, String> {
+fn compile(
+    options: &Options,
+    write_pdf: bool,
+    inputs: &mut Vec<PathBuf>,
+) -> Result<Option<PathBuf>, Diagnostic> {
+    let path = options.source;
     let ext = path.extension().and_then(OsStr::to_str).unwrap_or("");
     if !["tex", "rv"]
         .iter()
         .any(|item| ext.eq_ignore_ascii_case(item))
     {
-        return Err(format!("{}: expected a .tex or .rv source", path.display()));
+        return Err(Diagnostic::file(
+            "input",
+            path,
+            "expected a .tex or .rv source",
+        ));
     }
-    let source = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut input =
-        input::Input::new(path, source, root).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut article = parser::parse(&mut input).map_err(|error| input.diagnostic(error))?;
+    let source = fs::read(path).map_err(|e| Diagnostic::file("input", path, e))?;
+    let mut input = input::Input::new(path, source, options.root)
+        .map_err(|e| Diagnostic::file("input", path, e))?;
+    let parsed = parser::parse(&mut input);
+    if options.json {
+        inputs.extend(input.source_files().map(Path::to_owned));
+        inputs.sort_unstable();
+        inputs.dedup();
+    }
+    let mut article = parsed.map_err(|error| input.diagnostic(error))?;
+    let pages = layout::contents::typeset(&mut article)
+        .map_err(|msg| Diagnostic::file("layout", path, msg))?;
+    if !write_pdf {
+        return Ok(None);
+    }
     let output = path.with_extension("pdf");
-    if let (Ok(input), Ok(existing)) = (path.canonicalize(), output.canonicalize()) {
-        if input == existing {
-            return Err(format!(
-                "{}: source and output refer to the same file",
-                output.display()
+    if let (Ok(source), Ok(existing)) = (path.canonicalize(), output.canonicalize()) {
+        if source == existing {
+            return Err(Diagnostic::file(
+                "output",
+                &output,
+                "source and output refer to the same file",
             ));
         }
     }
-    let pages = layout::contents::typeset(&mut article)
-        .map_err(|msg| format!("{}: {msg}", path.display()))?;
     save_pdf(&output, &pdf::encode(&pages, &article))
-        .map_err(|e| format!("{}: {e}", output.display()))?;
-    Ok(output)
+        .map_err(|e| Diagnostic::file("output", &output, e))?;
+    Ok(Some(output))
+}
+
+struct Options<'a> {
+    source: &'a Path,
+    root: Option<&'a Path>,
+    json: bool,
+}
+
+impl<'a> Options<'a> {
+    fn parse(args: &'a [OsString]) -> Option<Self> {
+        let mut args = args.iter();
+        let mut root = None;
+        let mut source = None;
+        let mut json = false;
+        let mut positional = false;
+        while let Some(arg) = args.next() {
+            if !positional && arg == "--" {
+                positional = true;
+            } else if !positional && arg == "--json" && !json {
+                json = true;
+            } else if !positional && arg == "--project-root" && root.is_none() {
+                root = Some(Path::new(args.next()?));
+            } else {
+                if source.is_some() || (!positional && arg.to_string_lossy().starts_with('-')) {
+                    return None;
+                }
+                source = Some(Path::new(arg));
+            }
+        }
+        Some(Self {
+            source: source?,
+            root,
+            json,
+        })
+    }
 }
 
 fn main() -> ExitCode {
@@ -94,22 +150,24 @@ fn main() -> ExitCode {
             )
         ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),
-        [cmd, args @ ..] if cmd == "build" => {
-            let (path, root) = match args {
-                [path] => (path, None),
-                [flag, root, path] if flag == "--project-root" => (path, Some(Path::new(root))),
-                [path, flag, root] if flag == "--project-root" => (path, Some(Path::new(root))),
-                _ => {
-                    eprintln!("{USAGE}");
-                    return ExitCode::from(2);
-                }
+        [cmd, args @ ..] if cmd == "build" || cmd == "check" => {
+            let Some(options) = Options::parse(args) else {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
             };
-            match build(Path::new(path), root) {
-                Ok(out) => println!("{}", out.display()),
-                Err(e) => {
-                    eprintln!("{e}");
-                    return ExitCode::FAILURE;
+            let mut inputs = Vec::new();
+            let result = compile(&options, cmd == "build", &mut inputs);
+            if options.json {
+                println!("{}", diagnostic::json_result(&result, &inputs));
+            } else {
+                match &result {
+                    Ok(Some(pdf)) => println!("{}", pdf.display()),
+                    Ok(None) => (),
+                    Err(error) => eprintln!("{error}"),
                 }
+            }
+            if result.is_err() {
+                return ExitCode::FAILURE;
             }
         }
         _ => {

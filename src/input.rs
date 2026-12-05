@@ -39,6 +39,7 @@ struct ActiveFile {
 }
 
 struct Source {
+    generated: bool,
     path: PathBuf,
     start: usize,
 }
@@ -85,6 +86,7 @@ impl Input {
             eof: text.len(),
             text,
             sources: vec![Source {
+                generated: false,
                 path: path.to_owned(),
                 start: 0,
             }],
@@ -98,12 +100,24 @@ impl Input {
         })
     }
 
-    pub fn diagnostic(&self, error: Error) -> String {
+    pub fn source_files(&self) -> impl Iterator<Item = &Path> {
+        self.sources
+            .iter()
+            .filter(|source| !source.generated)
+            .map(|source| source.path.as_path())
+    }
+
+    pub fn diagnostic(&self, error: Error) -> crate::diagnostic::Diagnostic {
         let file = &self.sources[self.sources.partition_point(|f| f.start <= error.offset) - 1];
         let prefix = &self.text[file.start..error.offset];
         let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
         let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
-        format!("{}:{line}:{column}: {}", file.path.display(), error.message)
+        crate::diagnostic::Diagnostic {
+            path: file.path.clone(),
+            location: Some((line, column)),
+            category: "source",
+            message: error.message,
+        }
     }
 
     fn candidate(&self, path: &Path, at: usize) -> Result<PathBuf> {
@@ -270,6 +284,7 @@ impl Input {
         let start = self.text.len();
         let file = &self.sources[self.sources.partition_point(|f| f.start <= at) - 1];
         self.sources.push(Source {
+            generated: true,
             path: PathBuf::from(format!("{} (package option)", file.path.display())),
             start,
         });
@@ -330,6 +345,7 @@ impl Input {
         self.text.push('\n');
         let start = self.text.len();
         self.sources.push(Source {
+            generated: true,
             path: PathBuf::from(format!("{} (generated bibliography)", path.display())),
             start,
         });
@@ -371,6 +387,7 @@ impl Input {
         self.text.push('\n'); // Separate file ranges even when a source is empty.
         let start = self.text.len();
         self.sources.push(Source {
+            generated: false,
             path: resolved.to_owned(),
             start,
         });
