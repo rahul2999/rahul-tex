@@ -9,13 +9,14 @@ Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It impleme
 | [Book](../tests/fixtures/documents/book.tex) | Chapter numbering, odd-page chapter openings and page numbers. The `openany` and `oneside` options permit consecutive chapter pages | Front and back matter, indexes, mirrored type areas, running heads |
 | [Research paper](../tests/fixtures/documents/paper.tex) | Inline math in dollar signs or `\(…\)`, display math in `\[…\]`, superscripts and subscripts, explicit bibliography entries and numeric citations | General math symbol and font coverage |
 | [Equations and citations](../tests/fixtures/documents/research.tex) with a [.bib database](../tests/fixtures/documents/parts/sources.bib) | Aligned and numbered equation rows, forward equation references, nested fractions and square roots, citations and a generated numeric bibliography | Custom equation tags, BibLaTeX/Biber |
-| [Matrix and package example](../tests/fixtures/documents/matrix.tex) | Two matrix layouts, indexed roots, package dependencies and options, full-width table rules and a [custom bibliography style](../tests/fixtures/documents/parts/field-order.bst) that sorts by title and labels citations by year | General arrays, partial-width table rules, arbitrary TeX output from bibliography styles |
+| [Matrix and package example](../tests/fixtures/documents/matrix.tex) | Two matrix layouts, indexed roots, package dependencies and options, full-width table rules and a [custom bibliography style](../tests/fixtures/documents/parts/field-order.bst) that sorts by title and labels citations by year | General arrays, arbitrary TeX output from bibliography styles |
+| [Package example](../tests/fixtures/documents/packages.tex) | Landscape A5, colored text and a clickable URL, trimmed column rules, a named math operator, text in display math and a PNG scaled to fit two bounds | Mid-document geometry changes, internal link targets, rotated graphics and mathematical limits on starred operator declarations |
 | [CV](../tests/fixtures/documents/cv.tex) | Styled text, unnumbered headings, bullet lists and clickable external links. Separate CLI tests cover minipages and the bundled fonts and icons | Custom CV classes, arbitrary installed fonts, general Unicode shaping |
 | [Letter](../tests/fixtures/documents/letter.tex) | Sender and recipient addresses, explicit date, salutation, body, closing and signature. Each letter starts a new page | Mailing labels, enclosure and copy lists, custom letterhead |
 | [Slides](../tests/fixtures/documents/slides.tex) | Basic Beamer title pages and titled frames in 4:3 or 16:9 format. A frame that exceeds one page produces a build error | Themes, overlays, navigation bars, notes and automatic frame splitting |
 | [Data sheet](../tests/fixtures/documents/data.tex) | Block `tabular` with left, centered and right-aligned columns, inline cell styles and horizontal rules, including inside `center` | Paragraph-width columns, multirow or multicolumn cells, floating tables, multipage tables |
 | [Local template](../tests/fixtures/documents/template.tex) | A project-local `.sty` file can declare its package and format, load supported dependencies and define macros. Repeated loads run once | Custom document classes, arbitrary TeX primitives and general-purpose package execution |
-| [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or a single width or height. Repeated uses share the pixel data in the PDF | JPEG, SVG, PDF inclusion, floating figures, captions, cropping, rotation and color-profile handling |
+| [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | JPEG, SVG, PDF inclusion, floating figures, captions, cropping, rotation and color-profile handling |
 
 ## Source files and graphics
 
@@ -27,7 +28,17 @@ Use `\usepackage{field-notes}` for `field-notes.sty` next to the main file, or `
 
 Local packages can use `\newcommand`, `\renewcommand` and `\providecommand`, including private command names containing `@`. Use `\DeclareOption` and `\ExecuteOptions` for named options and defaults. `\ProcessOptions` uses declaration order and `\ProcessOptions*` uses request order. A wildcard handler can forward `\CurrentOption` with `\PassOptionsToPackage`. `\RequirePackageWithOptions` forwards the current package's requested options. [Example package](../tests/fixtures/documents/parts/survey-names.sty)
 
-A package must use commands the standalone compiler implements. Unknown packages identify the missing file, and unsupported commands in a supplied package identify the source line. Native `booktabs` support includes `\toprule`, `\midrule`, `\bottomrule` and `\addlinespace` with optional lengths in block `tabular` environments.
+A package must use commands the standalone compiler implements. Unknown packages identify the missing file, and unsupported commands in a supplied package identify the source line.
+
+| Native package | Supported usage |
+| --- | --- |
+| `geometry` | Use `\geometry{a5paper,landscape,hmargin={15mm,19mm},vmargin=13mm}` in the preamble. Package options accept the same keys. |
+| `xcolor` and `color` | Define colors with `\definecolor` using HTML, RGB (0–255), rgb (0–1), gray or cmyk. Name a mix with `\colorlet{tide}{blue!75!black}`. Apply it with `\textcolor{tide}{...}` or `{\color{tide}...}`. |
+| `url` | `\url{...}` sets a literal URL in monospace. Percent escapes, underscores and fragments are preserved, and long addresses can wrap at punctuation. |
+| `hyperref` | `\href` and `\url` create external links. Use `\nolinkurl` for an unlinked address. Set `colorlinks`, `urlcolor`, `hidelinks`, `pdftitle` and `pdfauthor` as package options or with `\hypersetup`. |
+| `graphicx` | `\graphicspath{{images/}{figures/}}` adds project-relative PNG directories in search order. `\includegraphics[width=60pt,height=18pt,keepaspectratio]{signal}` fits the image within both bounds. |
+| `booktabs` | Use `\toprule`, `\midrule`, `\bottomrule` or `\addlinespace` in block `tabular` environments. `\cmidrule(lr){2-3}` draws a trimmed rule across columns 2 and 3. Adjacent rules share a baseline. |
+| `amsmath` | `\DeclareMathOperator{\rank}{rank}` declares an upright operator. Use `\operatorname{dim}` inline or `\text{for both stations}` for words and spaces within a formula. |
 
 Input files must resolve inside the project directory. Per build, the compiler permits up to 4 MiB of included text, 4,095 file inclusions and 64 active source files including the main document. Nest chapters with `\input` inside `\include`.
 
@@ -56,7 +67,7 @@ The style interpreter limits nesting, instructions and string processing per bui
 
 ## How to interpret the comparisons
 
-The [document checks](../benchmarks/documents.py) build the same twelve sources with Rahul TeX, pdfLaTeX and Tectonic. They check the expected body text in page order, reference and citation values, equation alignment, fraction placement, matrix geometry and root-index positions, page count, slide dimensions, the CV's external link, and the raster image and transparency mask. Rust integration tests also compile every source as both file types and compare the resulting PDFs byte for byte. Margins, fonts, whitespace and class styling can differ across engines.
+The [document checks](../benchmarks/documents.py) build the same thirteen sources with Rahul TeX, pdfLaTeX and Tectonic. They check the expected body text in page order, reference and citation values, equation alignment, fraction placement, matrix geometry and root-index positions, page count, slide dimensions, the CV's external link, the raster image and transparency mask, and the package example's paper size, title, URL target, text colors and scaled image size. Rust integration tests also compile every source as both file types and compare the resulting PDFs byte for byte. Margins, fonts, whitespace and class styling can differ across engines.
 
 The broader compatibility targets have different foundations. pdfLaTeX runs the LaTeX format on pdfTeX with the classes, fonts and packages installed in a TeX distribution. Tectonic uses a XeTeX-derived engine, a versioned resource bundle, native Unicode/OpenType support and automatic TeX and BibTeX reruns. A package can implement its own language using TeX macros and primitives. Full package compatibility requires those execution semantics as well as the commands visible in a document.
 

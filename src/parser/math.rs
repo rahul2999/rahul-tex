@@ -1,4 +1,4 @@
-use super::Parser;
+use super::{Flow, Parser};
 use crate::input::{Error, Result};
 use crate::layout::math::{Alignment, EquationRow, MathBox};
 use crate::layout::{Glyph, Style};
@@ -9,8 +9,8 @@ enum End<'a> {
 }
 
 impl Parser<'_> {
-    pub(super) fn math(&mut self, end: &str, style: Style) -> Result<Vec<Glyph>> {
-        let content = self.math_sequence(End::Token(end), style, end == r"\]", 0)?;
+    pub(super) fn math(&mut self, end: &str, style: Style, depth: usize) -> Result<Vec<Glyph>> {
+        let content = self.math_sequence(End::Token(end), style, end == r"\]", depth)?;
         self.input.expect(end)?;
         Ok(content)
     }
@@ -18,7 +18,7 @@ impl Parser<'_> {
     fn math_sequence(
         &mut self,
         end: End,
-        style: Style,
+        mut style: Style,
         display: bool,
         depth: usize,
     ) -> Result<Vec<Glyph>> {
@@ -34,6 +34,11 @@ impl Parser<'_> {
                 ),
             } {
                 return Ok(out);
+            }
+            if next == r"\color" && self.article.xcolor {
+                let t = self.input.pop()?;
+                style.color = Some(self.read_color(t.at)?);
+                continue;
             }
             if let Some(m) = self.macros.get(next) {
                 let token = self.input.pop()?;
@@ -83,6 +88,46 @@ impl Parser<'_> {
         let t = self.input.pop()?;
         let text = self.input.text(t);
         let glyph = match text {
+            r"\textcolor" if self.article.xcolor => {
+                let color = Some(self.read_color(t.at)?);
+                self.input.spaces();
+                self.input.expect("{")?;
+                let content = self.math_sequence(
+                    End::Token("}"),
+                    Style { color, ..style },
+                    display,
+                    depth + 1,
+                )?;
+                self.input.expect("}")?;
+                return Ok(content);
+            }
+            r"\text" if self.article.amsmath => {
+                self.input.spaces();
+                self.input.expect("{")?;
+                let leading = self.input.eat(" ");
+                let mut text = Flow::default();
+                self.nested(&mut text, style, "}", depth + 1)?;
+                if !text.blocks.is_empty() || text.text.iter().any(|g| g.c == '\0') {
+                    return Err(Error::new(
+                        t.at,
+                        "math text requires inline content without references",
+                    ));
+                }
+                if leading {
+                    text.text.insert(0, Glyph::new(' ', style));
+                }
+                Glyph::formula(MathBox::from_glyphs(&text.text), style)
+            }
+            r"\operatorname" if self.article.amsmath => {
+                let name = self.input.argument()?;
+                crate::article::Article::check_operator(&name, t.at)?;
+                self.math_operator(&name, style)
+            }
+            op if self.article.operators.contains_key(op) => {
+                self.math_operator(&self.article.operators[op], style)
+            }
+            r"\sin" | r"\cos" | r"\tan" | r"\log" | r"\ln" | r"\exp" | r"\det" | r"\dim"
+            | r"\min" | r"\max" => self.math_operator(&text[1..], style),
             "{" => {
                 let body = self.math_sequence(End::Token("}"), style, display, depth + 1)?;
                 self.input.expect("}")?;
@@ -104,7 +149,7 @@ impl Parser<'_> {
                     MathBox::fraction(
                         MathBox::from_glyphs(&top),
                         MathBox::from_glyphs(&bottom),
-                        style.size,
+                        style,
                     ),
                     style,
                 )
@@ -155,7 +200,7 @@ impl Parser<'_> {
                 let grid = self.equations(&env, cell_style, depth + 1)?.inline();
                 Glyph::formula(
                     match fences {
-                        Some((left, right)) => grid.fenced(left, right, style.size),
+                        Some((left, right)) => grid.fenced(left, right, style),
                         None => grid,
                     },
                     style,
@@ -192,6 +237,36 @@ impl Parser<'_> {
             _ => return Err(Error::new(t.at, format!("unsupported math token {text:?}"))),
         };
         Ok(vec![glyph])
+    }
+
+    fn math_operator(&self, name: &str, style: Style) -> Glyph {
+        let roman = Style {
+            face: crate::layout::Face::Roman,
+            ..style
+        };
+        let text: Vec<_> = name.chars().map(|c| Glyph::new(c, roman)).collect();
+        let mut op = MathBox::from_glyphs(&text);
+        if !matches!(
+            self.input.next_nonspace(),
+            "(" | "["
+                | ")"
+                | "]"
+                | "^"
+                | "_"
+                | "="
+                | "+"
+                | "-"
+                | "&"
+                | r"\\"
+                | r"\end"
+                | r"\]"
+                | r"\)"
+                | "$"
+                | "}"
+        ) {
+            op.width += style.size / 6.;
+        }
+        Glyph::formula(op, style)
     }
 
     pub(super) fn equations(&mut self, env: &str, style: Style, depth: usize) -> Result<Alignment> {

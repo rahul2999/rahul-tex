@@ -23,6 +23,14 @@ pub struct Article {
     pub class: Class,
     pub fields: HashMap<String, Vec<Token>>,
     pub graphics: bool,
+    pub graphics_paths: Vec<std::path::PathBuf>,
+    pub colors: crate::color::Palette,
+    pub xcolor: bool,
+    pub hyperref: bool,
+    pub url: bool,
+    geometry_loaded: bool,
+    pub amsmath: bool,
+    pub operators: HashMap<String, String>,
     pub booktabs: bool,
     pub images: crate::graphics::Images,
     pub number_pages: bool,
@@ -57,6 +65,14 @@ impl Default for Article {
             fields: HashMap::new(),
             recto_chapters: false,
             graphics: false,
+            graphics_paths: Vec::new(),
+            colors: Default::default(),
+            xcolor: false,
+            hyperref: false,
+            url: false,
+            geometry_loaded: false,
+            amsmath: false,
+            operators: HashMap::new(),
             booktabs: false,
             images: Default::default(),
             number_pages: false,
@@ -232,11 +248,7 @@ impl Article {
             }
         }
         self.recto_chapters = two_sided && open_right;
-        let mut colors = HashMap::from([
-            ("blue".to_owned(), [0, 0, 255]),
-            ("black".to_owned(), [0, 0, 0]),
-        ]);
-        self.preamble_commands(i, macros, &mut colors, &mut packages, None)?;
+        self.preamble_commands(i, macros, &mut packages, None)?;
         if self.width - self.left - self.right < 32. || self.height - self.top - self.bottom < 40. {
             return Err(i.error("page margins leave insufficient text area"));
         }
@@ -247,7 +259,6 @@ impl Article {
         &mut self,
         i: &mut Input,
         macros: &mut HashMap<String, Macro>,
-        colors: &mut HashMap<String, [u8; 3]>,
         packages: &mut Packages,
         mut local: Option<&mut Options>,
     ) -> Result<()> {
@@ -343,13 +354,7 @@ impl Article {
                                 requested,
                                 ..Default::default()
                             };
-                            self.preamble_commands(
-                                i,
-                                macros,
-                                colors,
-                                packages,
-                                Some(&mut options),
-                            )?;
+                            self.preamble_commands(i, macros, packages, Some(&mut options))?;
                             if !options.requested.is_empty() && !options.processed {
                                 return Err(Error::new(
                                     t.at,
@@ -362,11 +367,14 @@ impl Article {
                         match name {
                             "graphicx" if opts.is_empty() => self.graphics = true,
                             "booktabs" if opts.is_empty() => self.booktabs = true,
-                            "amsmath" if opts.is_empty() => (),
-                            "geometry" => self.geometry(&opts, t.at)?,
+                            "amsmath" if opts.is_empty() => self.amsmath=true,
+                            "geometry" => {self.geometry_loaded = true; self.geometry(&opts, t.at)?;},
+                            "color" | "xcolor" if opts.is_empty() => self.xcolor=true,
+                            "hyperref" => { self.hyperref=true; self.url=true; self.hyper_options(&opts,t.at)?; }
+                            "url" if opts.is_empty() => self.url=true,
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),
                             "lmodern" if opts.is_empty() => self.latin_modern = true,
-                            "setspace" | "url" | "hyperref" | "pdfpages" | "enumitem"
+                            "setspace" | "pdfpages" | "enumitem"
                             | "fontawesome5" if opts.is_empty() => {}
                             _ => return Err(Error::new(t.at, format!("unsupported package or options: {name} [{opts}]; place a compatible {name}.sty in the project"))),
                         }
@@ -393,41 +401,47 @@ impl Article {
                         .filter(|n| (0.1..=8.).contains(n))
                         .ok_or_else(|| Error::new(t.at, "invalid line spacing"))?;
                 }
-                "\\definecolor" => {
-                    let name = i.argument()?;
-                    if i.argument()? != "HTML" {
-                        return Err(Error::new(t.at, "expected HTML color"));
-                    }
-                    let value = i.argument()?;
-                    if value.len() != 6 || !value.bytes().all(|c| c.is_ascii_hexdigit()) {
-                        return Err(Error::new(t.at, "invalid RGB color"));
-                    }
-                    let n = u32::from_str_radix(&value, 16).unwrap().to_be_bytes();
-                    colors.insert(name, [n[1], n[2], n[3]]);
-                }
-                "\\hypersetup" => {
-                    for (k, v) in settings(&i.argument()?, t.at)? {
-                        match k {
-                            "pdftitle" => self.title = v.into(),
-                            "pdfauthor" => self.author = v.into(),
-                            "colorlinks" => {
-                                self.color_links = v
-                                    .parse()
-                                    .map_err(|_| Error::new(t.at, "invalid colorlinks value"))?
-                            }
-                            "urlcolor" => {
-                                self.link_color = *colors
-                                    .get(v)
-                                    .ok_or_else(|| Error::new(t.at, "undefined link color"))?
-                            }
-                            _ => {
-                                return Err(Error::new(
-                                    t.at,
-                                    format!("unsupported hyperlink setting {k}"),
-                                ))
-                            }
+                "\\geometry" if self.geometry_loaded => self.geometry(&i.argument()?, t.at)?,
+                "\\graphicspath" if self.graphics => {
+                    i.spaces();
+                    i.expect("{")?;
+                    self.graphics_paths.clear();
+                    loop {
+                        i.spaces();
+                        if i.eat("}") {
+                            break;
                         }
+                        let dir = std::path::PathBuf::from(i.argument()?);
+                        if dir.is_absolute()
+                            || dir.to_string_lossy().contains('\\')
+                            || dir
+                                .components()
+                                .any(|c| c == std::path::Component::ParentDir)
+                        {
+                            return Err(Error::new(
+                                t.at,
+                                "expected a project-relative graphics directory",
+                            ));
+                        }
+                        self.graphics_paths.push(dir);
                     }
+                }
+                cmd @ ("\\definecolor" | "\\colorlet") if cmd == r"\definecolor" || self.xcolor => {
+                    self.define_color(cmd == r"\colorlet", i, t.at)?
+                }
+                "\\hypersetup" => self.hyper_options(&i.argument()?, t.at)?,
+                "\\DeclareMathOperator" if self.amsmath => {
+                    let name = i.argument()?;
+                    let text = i.argument()?;
+                    if !name.strip_prefix('\\').is_some_and(|s| {
+                        !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphabetic())
+                    }) || self.operators.contains_key(&name)
+                        || macros.contains_key(&name)
+                    {
+                        return Err(Error::new(t.at, "invalid or duplicate math operator"));
+                    }
+                    Self::check_operator(&text, t.at)?;
+                    self.operators.insert(name, text);
                 }
                 cmd @ ("\\newcommand" | "\\providecommand" | "\\renewcommand") => {
                     i.eat("*");
@@ -500,25 +514,122 @@ impl Article {
         Ok(())
     }
 
-    fn geometry(&mut self, opts: &str, at: usize) -> Result<()> {
-        for (k, v) in settings(opts, at)? {
-            let n = dimension(v, self.size, at)?;
-            if n < 0. {
-                return Err(Error::new(at, "negative page margin"));
-            }
-            match k {
-                "margin" => {
-                    self.left = n;
-                    self.right = n;
-                    self.top = n;
-                    self.bottom = n;
+    pub fn define_color(&mut self, alias: bool, input: &mut Input, at: usize) -> Result<()> {
+        let name = input.argument()?;
+        let model = if alias {
+            String::new()
+        } else {
+            input.argument()?
+        };
+        let value = input.argument()?;
+        self.colors.define(name, &model, &value, at)
+    }
+
+    pub fn check_operator(text: &str, at: usize) -> Result<()> {
+        if text.is_empty()
+            || !text
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || " -.".contains(c))
+        {
+            return Err(Error::new(at, "expected a plain math operator name"));
+        }
+        Ok(())
+    }
+
+    fn hyper_options(&mut self, opts: &str, at: usize) -> Result<()> {
+        for option in option_list(opts, at)? {
+            let (key, val) = option.split_once('=').unwrap_or((&option, "true"));
+            let val = val.trim();
+            let val = val
+                .strip_prefix('{')
+                .and_then(|s| s.strip_suffix('}'))
+                .unwrap_or(val);
+            match key.trim() {
+                "pdftitle" => self.title = val.into(),
+                "pdfauthor" => self.author = val.into(),
+                "colorlinks" => {
+                    self.color_links = val
+                        .parse()
+                        .map_err(|_| Error::new(at, "invalid colorlinks value"))?
                 }
-                "top" => self.top = n,
-                "bottom" => self.bottom = n,
-                "left" => self.left = n,
-                "right" => self.right = n,
-                _ => return Err(Error::new(at, format!("unsupported geometry setting {k}"))),
+                "urlcolor" => self.link_color = self.colors.resolve("", val, at)?,
+                "hidelinks" if val == "true" => self.color_links = false,
+                _ => {
+                    return Err(Error::new(
+                        at,
+                        format!("unsupported hyperlink setting {key}"),
+                    ))
+                }
             }
+        }
+        Ok(())
+    }
+
+    fn geometry(&mut self, opts: &str, at: usize) -> Result<()> {
+        let mut landscape = self.width > self.height;
+        let margin = |s: &str| {
+            dimension(s, self.size, at).and_then(|v| {
+                if v < 0. {
+                    Err(Error::new(at, "negative page margin"))
+                } else {
+                    Ok(v)
+                }
+            })
+        };
+        for opt in option_list(opts, at)? {
+            match opt.as_str() {
+                "a4paper" => {
+                    self.width = 210. * 72. / 25.4;
+                    self.height = 297. * 72. / 25.4;
+                }
+                "a5paper" => {
+                    self.width = 148. * 72. / 25.4;
+                    self.height = 210. * 72. / 25.4;
+                }
+                "letterpaper" => {
+                    self.width = 612.;
+                    self.height = 792.;
+                }
+                "landscape" => landscape = true,
+                "portrait" => landscape = false,
+                _ => {
+                    let (key, value) = opt.split_once('=').ok_or_else(|| {
+                        Error::new(at, format!("unsupported geometry setting {opt}"))
+                    })?;
+                    let value = value.trim();
+                    let val = value
+                        .strip_prefix('{')
+                        .and_then(|v| v.strip_suffix('}'))
+                        .unwrap_or(value);
+                    match key.trim() {
+                        "margin" | "hmargin" | "vmargin" => {
+                            let (a, b) = val.split_once(',').unwrap_or((val, val));
+                            let pair = (margin(a)?, margin(b)?);
+                            match key.trim() {
+                                "hmargin" => (self.left, self.right) = pair,
+                                "vmargin" => (self.top, self.bottom) = pair,
+                                _ => {
+                                    (self.left, self.right) = (pair.0, pair.0);
+                                    (self.top, self.bottom) = (pair.1, pair.1);
+                                }
+                            }
+                        }
+                        "top" => self.top = margin(val)?,
+                        "bottom" => self.bottom = margin(val)?,
+                        "left" => self.left = margin(val)?,
+                        "right" => self.right = margin(val)?,
+                        other => {
+                            return Err(Error::new(
+                                at,
+                                format!("unsupported geometry setting {other}"),
+                            ))
+                        }
+                    }
+                }
+            }
+        }
+        if (self.width > self.height) != landscape {
+            std::mem::swap(&mut self.width, &mut self.height);
         }
         Ok(())
     }

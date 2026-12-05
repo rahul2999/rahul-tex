@@ -30,6 +30,7 @@ impl Face {
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Style {
+    pub color: Option<crate::color::Rgb>,
     pub latin_modern: bool,
     pub face: Face,
     pub size: f64,
@@ -40,6 +41,7 @@ pub struct Glyph {
     pub c: char,
     pub style: Style,
     in_math: bool,
+    url_text: bool,
     formula: Option<std::rc::Rc<math::MathBox>>,
 }
 pub fn icon(c: char) -> bool {
@@ -51,7 +53,14 @@ impl Glyph {
             c,
             style,
             in_math: false,
+            url_text: false,
             formula: None,
+        }
+    }
+    pub fn url(c: char, style: Style) -> Self {
+        Self {
+            url_text: true,
+            ..Self::new(c, style)
         }
     }
     pub fn math(c: char, mut style: Style) -> Self {
@@ -127,9 +136,18 @@ impl Glyph {
     }
 }
 
+pub struct ColumnRule {
+    pub columns: std::ops::Range<usize>,
+    pub left_trim: f64,
+    pub right_trim: f64,
+    pub thickness: f64,
+}
+
 pub enum TableRow {
+    PartialRules(Vec<ColumnRule>, Option<crate::color::Rgb>, f64),
     Cells(Vec<Vec<Glyph>>),
     Rule {
+        color: Option<crate::color::Rgb>,
         before: f64,
         thickness: f64,
         after: f64,
@@ -147,23 +165,25 @@ pub enum Block {
     Display(Vec<Glyph>),
     ParagraphBreak,
     Gap(f64),
-    Rule(f64),
+    Rule(f64, Option<crate::color::Rgb>),
     List(Vec<Block>),
     Frame(Vec<Block>),
     Center(Vec<Block>),
     LetterIndent(Vec<Block>),
-    Item(Option<String>),
+    Item(Option<String>, Option<crate::color::Rgb>),
     Mini(f64, Vec<Block>),
 }
 #[derive(Clone)]
 pub enum Mark {
     Delimiter {
+        color: Option<crate::color::Rgb>,
         ch: char,
         scale_x: f64,
         scale_y: f64,
         width: f64,
     },
     Radical {
+        color: Option<crate::color::Rgb>,
         size: f64,
         width: f64,
     },
@@ -179,6 +199,7 @@ pub enum Mark {
         word_spacing: f64,
     },
     Rule {
+        color: Option<crate::color::Rgb>,
         width: f64,
         thickness: f64,
     },
@@ -436,7 +457,11 @@ fn table(
             }
         }
     }
-    let natural = widths.iter().map(|w| w + 2. * pad).sum::<f64>();
+    let mut edges = vec![0.];
+    for w in &widths {
+        edges.push(edges.last().unwrap() + w + 2. * pad);
+    }
+    let natural = *edges.last().unwrap();
     if natural > width {
         return Err("table is too wide for the available space");
     }
@@ -445,8 +470,37 @@ fn table(
     let mut rows = Vec::new();
     for row in contents {
         match row {
+            TableRow::PartialRules(rules, color, em) => {
+                let mut marks = Vec::new();
+                let mut thick = 0.0_f64;
+                for rule in rules {
+                    let start = edges[rule.columns.start] + rule.left_trim;
+                    let end = edges[rule.columns.end] - rule.right_trim;
+                    if end <= start {
+                        return Err("partial rule trims exceed the column span");
+                    }
+                    thick = thick.max(rule.thickness);
+                    if rule.thickness > 0. {
+                        marks.push(Positioned {
+                            x: x + start,
+                            y: em * 0.17 + rule.thickness / 2.,
+                            mark: Mark::Rule {
+                                width: end - start,
+                                thickness: rule.thickness,
+                                color: *color,
+                            },
+                        });
+                    }
+                }
+                rows.push(Row::Ink {
+                    height: em * 0.45 + thick,
+                    baseline: None,
+                    marks,
+                });
+            }
             TableRow::Gap(n) => rows.push(Row::Gap(*n)),
             TableRow::Rule {
+                color,
                 before,
                 thickness,
                 after,
@@ -457,6 +511,7 @@ fn table(
                     x,
                     y: before + thickness / 2.,
                     mark: Mark::Rule {
+                        color: *color,
                         width: natural,
                         thickness: *thickness,
                     },
@@ -532,7 +587,7 @@ fn rows_for(
                 }
             }
             Block::Gap(g) => rows.push(Row::Gap(*g)),
-            Block::Rule(h) => rows.push(Row::Ink {
+            Block::Rule(h, color) => rows.push(Row::Ink {
                 height: *h,
                 baseline: None,
                 marks: vec![Positioned {
@@ -540,12 +595,13 @@ fn rows_for(
                     y: h / 2.,
                     mark: Mark::Rule {
                         width,
+                        color: *color,
                         thickness: *h,
                     },
                 }],
             }),
             Block::Bibliography => return Err("unresolved bibliography"),
-            Block::Item(_) => return Err("unexpected list item"),
+            Block::Item(..) => return Err("unexpected list item"),
             Block::Equations(equations) => equations.display(x, width, &mut rows)?,
             Block::Display(gs) => {
                 rows.push(Row::Gap(4.));
@@ -557,7 +613,7 @@ fn rows_for(
             Block::List(contents) => {
                 let start = contents
                     .iter()
-                    .position(|b| matches!(b, Block::Item(_)))
+                    .position(|b| matches!(b, Block::Item(..)))
                     .unwrap_or(contents.len());
                 if start != 0 {
                     return Err("expected \\item at start of list");
@@ -567,12 +623,13 @@ fn rows_for(
                     size: a.font_size("\\normalsize"),
                     latin_modern: a.latin_modern,
                     face: Face::Roman,
+                    color: None,
                     link: None,
                 };
                 let label_indent = contents
                     .iter()
                     .filter_map(|b| match b {
-                        Block::Item(Some(label)) => Some(
+                        Block::Item(Some(label), _) => Some(
                             label
                                 .chars()
                                 .map(|c| Glyph::new(c, style).width())
@@ -583,10 +640,10 @@ fn rows_for(
                     })
                     .fold(style.size * 2.5, f64::max);
                 for (idx, item) in contents
-                    .chunk_by(|_, next| !matches!(next, Block::Item(_)))
+                    .chunk_by(|_, next| !matches!(next, Block::Item(..)))
                     .enumerate()
                 {
-                    let Block::Item(label) = &item[0] else {
+                    let Block::Item(label, color) = &item[0] else {
                         return Err("expected list item");
                     };
                     let item = &item[1..];
@@ -631,7 +688,10 @@ fn rows_for(
                                 x: marker_x,
                                 y,
                                 mark: Mark::Text {
-                                    style,
+                                    style: Style {
+                                        color: *color,
+                                        ..style
+                                    },
                                     text: text.into(),
                                     width: marker_width,
                                     word_spacing: 0.,
@@ -663,6 +723,12 @@ fn rows_for(
                 });
             }
             Block::Table(columns, contents) => {
+                if matches!(contents.first(), Some(TableRow::Rule { .. }))
+                    && i > 0
+                    && matches!(&blocks[i - 1], Block::Text(_))
+                {
+                    rows.push(Row::Gap(0.5 * a.font_size(r"\normalsize")));
+                }
                 rows.push(table(columns, contents, a, x, width)?);
                 if matches!(contents.last(), Some(TableRow::Rule { .. }))
                     && matches!(blocks.get(i + 1), Some(Block::Text(_)))
@@ -828,6 +894,7 @@ pub fn typeset(a: &Article) -> Result<Vec<Page>, &'static str> {
             latin_modern: a.latin_modern,
             face: Face::Roman,
             size: topskip,
+            color: None,
             link: None,
         };
         for (i, page) in pages.iter_mut().enumerate() {

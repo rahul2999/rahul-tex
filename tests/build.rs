@@ -539,6 +539,16 @@ fn document_fixtures_compile_identically_as_tex_and_rv() {
                 "Station calibration.",
             ],
         ),
+        (
+            "packages",
+            1,
+            &[
+                "North pier survey",
+                "for both stations",
+                "north_pier_sample_12",
+                "/URI (https://example.org/field_log?site=A%20B#north)",
+            ],
+        ),
         ("book", 3, &["Chapter 2", "The route began in chapter 1."]),
         (
             "letter",
@@ -1153,5 +1163,250 @@ fn project_styles_and_packages_use_the_same_file_boundary_as_input() {
                 && String::from_utf8_lossy(&r.stderr).contains("inside the project directory")
         );
         assert!(!project.0.join("link.pdf").exists());
+    }
+}
+
+#[test]
+fn url_package_preserves_percent_escapes_and_hyperref_adds_only_requested_links() {
+    let project = Project::new();
+    let uri = "https://example.org/track_a?q=A%20B&dock=2#north";
+    let body = format!(
+        r"\documentclass{{article}}\usepackage{{url}}\begin{{document}}\url{{{uri}}}% comment
+ Visible.\end{{document}}"
+    );
+    let check = project.build("url.rv", &body);
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let pdf = project.pdf("url.pdf");
+    assert!(pdf.contains(uri) && pdf.contains("Visible.") && !pdf.contains("/Subtype /Link"));
+    let linked = body.replace(
+        r"\begin{document}",
+        r"\usepackage[colorlinks,urlcolor=red]{hyperref}\begin{document}\nolinkurl{local_id} ",
+    );
+    let check = project.build("url.rv", &linked);
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let pdf = project.pdf("url.pdf");
+    assert_eq!(pdf.matches("/Subtype /Link").count(), 1);
+    assert!(pdf.contains(&format!("/URI ({uri})")) && pdf.contains("local_id"));
+}
+
+#[test]
+fn wrapped_urls_preserve_the_visible_address_and_each_link_target() {
+    let project = Project::new();
+    let uri = "https://example.org/north_pier/archive/survey?season=early%20spring&dock=2#north";
+    let source = format!(
+        r"\documentclass{{article}}\usepackage[margin=220pt]{{geometry}}
+\usepackage{{hyperref}}\pagestyle{{empty}}\begin{{document}}\url{{{uri}}}\end{{document}}"
+    );
+    let check = project.build("wrapped.tex", &source);
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let pdf = project.pdf("wrapped.pdf");
+    let annotations = pdf.matches("/Subtype /Link").count();
+    assert!(annotations > 1);
+    assert_eq!(pdf.matches(&format!("/URI ({uri})")).count(), annotations);
+    let visible: String = pdf
+        .lines()
+        .filter_map(|line| line.split_once(" Tm (")?.1.strip_suffix(") Tj ET"))
+        .collect();
+    assert_eq!(visible, uri);
+
+    let source = r"\documentclass{article}\usepackage{hyperref}\begin{document}
+\href{https://example.org/q?x=A%20B&y=1#end}{Raw}
+\href{https://example.org/q?x=A\%20B\&y=1\#end}{Escaped}\end{document}";
+    let check = project.build("links.rv", source);
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    assert_eq!(
+        project
+            .pdf("links.pdf")
+            .matches("/URI (https://example.org/q?x=A%20B&y=1#end)")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn color_models_mix_and_restore_across_groups_math_and_links() {
+    let project = Project::new();
+    let doc = r"\documentclass{article}\usepackage{xcolor,amsmath}
+\definecolor{ocean}{RGB}{0,64,128}
+\usepackage[colorlinks,urlcolor=ocean]{hyperref}\begin{document}
+{\color{ocean}Outer{\definecolor{ocean}{HTML}{FF0000}\textcolor{ocean}{Inner}}Back}
+\textcolor{ocean}{Again} End.
+\textcolor[rgb]{1,0,0}{\(\frac{1}{\sqrt{z}}\)}
+\colorlet{blend}{red!50!blue}\textcolor{blend}{Mixed}
+\textcolor[gray]{0.5}{Neutral}
+\textcolor[cmyk]{1,0,0,0}{Cyan}
+\href{https://example.org}{\textcolor{green}{Override}}
+\end{document}";
+    let check = project.build("color.tex", doc);
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let pdf = project.pdf("color.pdf");
+    let lines: Vec<_> = pdf.lines().collect();
+    let preceding = |label: &str| {
+        let i = lines
+            .iter()
+            .position(|l| l.contains(&format!("({label}) Tj")))
+            .unwrap();
+        lines[i - 2]
+    };
+    assert!(preceding("Inner").contains("1.0000 0.0000 0.0000 rg"));
+    for word in ["Outer", "Back", "Again"] {
+        assert!(preceding(word).contains("0.0000 0.2510 0.5020 rg"));
+    }
+    assert!(preceding("Mixed").contains("0.5020 0.0000 0.5020 rg"));
+    assert!(preceding("Neutral").contains("0.5020 0.5020 0.5020 rg"));
+    assert!(preceding("Cyan").contains("0.0000 1.0000 1.0000 rg"));
+    assert!(preceding("Override").contains("0.0000 1.0000 0.0000 rg"));
+    assert!(lines
+        .windows(2)
+        .any(|pair| pair[0].contains("1.0000 0.0000 0.0000 RG")
+            && pair[1].starts_with("BT /Radical")));
+}
+
+#[test]
+fn graphics_directories_and_bounding_boxes_work_together() {
+    let project = Project::new();
+    fs::create_dir(project.0.join("images")).unwrap();
+    fs::write(
+        project.0.join("images/patch.png"),
+        include_bytes!("fixtures/documents/parts/signal.png"),
+    )
+    .unwrap();
+    let doc = r"\documentclass{article}\usepackage{graphicx}\graphicspath{{missing/}{images/}}
+\begin{document}\includegraphics[width=60pt,height=18pt,keepaspectratio]{patch}\par
+\includegraphics[height=18pt,width=60pt]{patch.png}\end{document}";
+    let check = project.build("bounded.rv", doc);
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let pdf = project.pdf("bounded.pdf");
+    assert!(pdf.contains("26.899 0 0 17.933"));
+    assert!(pdf.contains("59.776 0 0 17.933"));
+    assert_eq!(pdf.matches("/Im0 Do").count(), 2);
+}
+
+#[test]
+fn partial_table_rules_share_a_row_and_span_the_requested_columns() {
+    let project = Project::new();
+    let doc = r"\documentclass{article}\usepackage{booktabs}\begin{document}
+\begin{tabular}{llll}A & B & C & D \\
+\cmidrule[1pt](r{2pt}){1-1}\cmidrule[1pt](l{3pt}r){2-3}
+E & F & G & H \\\end{tabular}\end{document}";
+    let check = project.build("rules.tex", doc);
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let pdf = project.pdf("rules.pdf");
+    let lines = pdf
+        .lines()
+        .filter(|l| l.starts_with("q 0.996 w "))
+        .map(|l| {
+            let args: Vec<_> = l.split_whitespace().collect();
+            (
+                args[3].parse::<f64>().unwrap(),
+                args[4].parse::<f64>().unwrap(),
+                args[6].parse::<f64>().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(lines.len(), 2);
+    let (first, y, end) = lines[0];
+    let (second, y2, last) = lines[1];
+    assert_eq!(y, y2);
+    assert!(first < text_origin(&pdf, "A").0 && end < second && second < text_origin(&pdf, "B").0);
+    assert!((second - end - 5. * 72. / 72.27).abs() < 0.002);
+    assert!(text_origin(&pdf, "C").0 < last && last < text_origin(&pdf, "D").0);
+    assert!(text_origin(&pdf, "A").1 > y && y > text_origin(&pdf, "E").1);
+}
+
+#[test]
+fn named_math_operators_are_upright_and_math_text_keeps_its_words() {
+    let project = Project::new();
+    let doc = r"\documentclass{article}\usepackage{amsmath}\DeclareMathOperator{\rank}{rank}
+\begin{document}\[\rank(M)=\operatorname{dim}(V)\quad\text{between \textbf{high} and low}\]\end{document}";
+    let check = project.build("operator.tex", doc);
+    assert!(
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let pdf = project.pdf("operator.pdf");
+    for token in ["rank", "dim", "between ", " and low"] {
+        assert!(
+            pdf.lines()
+                .any(|l| l.contains("/F1 ") && l.contains(&format!("({token}) Tj"))),
+            "{token}"
+        );
+    }
+    assert!(pdf
+        .lines()
+        .any(|l| l.contains("/F2 ") && l.contains("(high) Tj")));
+    assert!(pdf
+        .lines()
+        .any(|l| l.contains("/F3 ") && l.contains("(M) Tj")));
+}
+
+#[test]
+fn failed_package_commands_keep_the_previous_pdf() {
+    let project = Project::new();
+    let before =
+        r"\documentclass{article}\usepackage{amsmath,xcolor,graphicx,geometry,booktabs,hyperref}";
+    let build = |pre: &str, body: &str| {
+        project.build(
+            "saved.tex",
+            &format!(r"{before}{pre}\begin{{document}}{body}\end{{document}}"),
+        )
+    };
+    assert!(build("", "Good.").status.success());
+    let previous = fs::read(project.0.join("saved.pdf")).unwrap();
+    let nested = format!("{}x{}", r"\(\text{".repeat(75), r"}\)".repeat(75));
+    for (pre, body, message) in [
+        (r"\geometry{hmargin={1cm,2cm,3cm}}", "Good.", "dimension"),
+        (r"\graphicspath{{../outside/}}", "Good.", "project-relative"),
+        ("", r"\textcolor[rgb]{NaN,0,0}{X}", "color component"),
+        ("", r"\textcolor{notDefined}{X}", "undefined color"),
+        ("", r"\url{javascript:alert}", "hyperlink target"),
+        (
+            "",
+            r"\begin{tabular}{l}\cmidrule{1-2}X\end{tabular}",
+            "column range",
+        ),
+        (
+            "",
+            r"\includegraphics[width=1cm,keepaspectratio=maybe]{absent}",
+            "keepaspectratio",
+        ),
+        ("", nested.as_str(), "nest"),
+    ] {
+        let result = build(pre, body);
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && err.contains(message),
+            "{body}: {err}"
+        );
+        assert_eq!(fs::read(project.0.join("saved.pdf")).unwrap(), previous);
     }
 }

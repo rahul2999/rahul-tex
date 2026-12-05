@@ -53,6 +53,34 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
+    fn read_color(&mut self, at: usize) -> Result<crate::color::Rgb> {
+        let model = self.input.options()?;
+        let value = self.input.argument()?;
+        self.article.colors.resolve(&model, &value, at)
+    }
+
+    fn link_style(&mut self, uri: String, style: Style, at: usize) -> Result<Style> {
+        if !["https://", "http://", "mailto:", "tel:"]
+            .iter()
+            .any(|s| uri.starts_with(s))
+            || uri.chars().any(|c| c.is_control())
+        {
+            return Err(Error::new(at, "unsupported hyperlink target"));
+        }
+        let link = self.article.links.len();
+        self.article.links.push(uri);
+        let color = if self.article.color_links {
+            Some(self.article.link_color)
+        } else {
+            style.color
+        };
+        Ok(Style {
+            link: Some(link),
+            color,
+            ..style
+        })
+    }
+
     fn group(&mut self, flow: &mut Flow, style: Style, depth: usize) -> Result<()> {
         self.input.spaces();
         self.input.expect("{")?;
@@ -162,6 +190,66 @@ impl Parser<'_> {
         flow.flush();
     }
 
+    fn partial_rule(
+        &mut self,
+        column_count: usize,
+        em: f64,
+        at: usize,
+    ) -> Result<crate::layout::ColumnRule> {
+        let width = self.input.options()?;
+        let thickness = if width.is_empty() {
+            0.03 * em
+        } else {
+            dimension(&width, em, at)?
+        };
+        let mut left = 0.;
+        let mut right = 0.;
+        self.input.spaces();
+        if self.input.eat("(") {
+            loop {
+                self.input.spaces();
+                if self.input.eat(")") {
+                    break;
+                }
+                let side = self.input.pop()?;
+                let trim = match self.input.text(side) {
+                    "l" => &mut left,
+                    "r" => &mut right,
+                    _ => return Err(Error::new(side.at, "expected l or r in partial rule trim")),
+                };
+                self.input.spaces();
+                *trim = if self.input.peek() == "{" {
+                    dimension(&self.input.argument()?, em, at)?
+                } else {
+                    0.5 * em
+                };
+            }
+        }
+        if thickness < 0. || left < 0. || right < 0. {
+            return Err(Error::new(at, "expected nonnegative rule dimensions"));
+        }
+        let range = self.input.argument()?;
+        let columns = range
+            .split_once('-')
+            .and_then(|(a, b)| {
+                let first = a.trim().parse::<usize>().ok()?;
+                let last = b.trim().parse::<usize>().ok()?;
+                (1 <= first && first <= last && last <= column_count).then(|| first - 1..last)
+            })
+            .ok_or_else(|| {
+                Error::new(
+                    at,
+                    format!("expected a column range between 1 and {column_count}"),
+                )
+            })?;
+        Ok(crate::layout::ColumnRule {
+            columns,
+            left_trim: left,
+            right_trim: right,
+            thickness,
+        })
+    }
+
     fn table(&mut self, style: Style, depth: usize, at: usize) -> Result<Block> {
         use crate::layout::TableRow;
         let columns: Vec<char> = self
@@ -179,9 +267,20 @@ impl Parser<'_> {
             self.input.spaces();
             if cells.is_empty() {
                 let cmd = self.input.peek();
+                if self.article.booktabs && cmd == r"\cmidrule" {
+                    let mut rules = Vec::new();
+                    while self.input.peek() == r"\cmidrule" {
+                        let start = self.input.pop()?;
+                        rules.push(self.partial_rule(columns.len(), style.size, start.at)?);
+                        self.input.spaces();
+                    }
+                    rows.push(TableRow::PartialRules(rules, style.color, style.size));
+                    continue;
+                }
                 if cmd == r"\hline" {
                     self.input.pop()?;
                     rows.push(TableRow::Rule {
+                        color: style.color,
                         before: 0.,
                         thickness: 0.4,
                         after: 0.,
@@ -217,6 +316,7 @@ impl Parser<'_> {
                         TableRow::Gap(length)
                     } else {
                         TableRow::Rule {
+                            color: style.color,
                             before: if cmd == r"\toprule" {
                                 0.
                             } else {
@@ -261,6 +361,22 @@ impl Parser<'_> {
     }
 
     fn scope(
+        &mut self,
+        flow: &mut Flow,
+        style: Style,
+        end: &str,
+        depth: usize,
+    ) -> Result<Boundary> {
+        if !self.article.xcolor {
+            return self.scope_inner(flow, style, end, depth);
+        }
+        self.article.colors.enter_group();
+        let result = self.scope_inner(flow, style, end, depth);
+        self.article.colors.leave_group();
+        result
+    }
+
+    fn scope_inner(
         &mut self,
         flow: &mut Flow,
         mut style: Style,
@@ -326,7 +442,7 @@ impl Parser<'_> {
                     if height <= 0. {
                         return Err(Error::new(t.at, "rule height must be positive"));
                     }
-                    flow.block(Block::Rule(height));
+                    flow.block(Block::Rule(height, style.color));
                 }
                 r"\includegraphics" if self.article.graphics => {
                     if flow.text.iter().any(|g| g.c != ' ') {
@@ -344,6 +460,15 @@ impl Parser<'_> {
                         .is_some_and(|e| e.eq_ignore_ascii_case("png"))
                     {
                         return Err(Error::new(t.at, "supported image format is PNG"));
+                    }
+                    if !path.is_absolute() && !self.input.project_has(&path, t.at)? {
+                        for dir in &self.article.graphics_paths {
+                            let candidate = dir.join(&path);
+                            if self.input.project_has(&candidate, t.at)? {
+                                path = candidate;
+                                break;
+                            }
+                        }
                     }
                     let file = self.input.project_file(&path, t.at)?;
                     let image = self.article.images.load(&file, t.at)?;
@@ -491,7 +616,7 @@ impl Parser<'_> {
                         label
                     };
                     self.structure.bibliography_item(key, label.clone(), t.at)?;
-                    flow.block(Block::Item(Some(format!("[{label}]"))));
+                    flow.block(Block::Item(Some(format!("[{label}]")), style.color));
                 }
                 r"\newpage" | r"\clearpage" => flow.block(Block::PageBreak { recto: false }),
                 r"\textbf" | r"\textit" | r"\emph" | r"\texttt" => {
@@ -535,25 +660,46 @@ impl Parser<'_> {
                     flow.text
                         .extend("LaTeX".chars().map(|c| Glyph::new(c, style)));
                 }
-                "\\href" => {
-                    let uri = self.input.argument()?;
-                    if !["https://", "http://", "mailto:", "tel:"]
-                        .iter()
-                        .any(|s| uri.starts_with(s))
-                        || uri.chars().any(|c| c.is_control())
-                    {
-                        return Err(Error::new(t.at, "unsupported hyperlink target"));
+                cmd @ (r"\definecolor" | r"\colorlet") if self.article.xcolor => self
+                    .article
+                    .define_color(cmd == r"\colorlet", self.input, t.at)?,
+                cmd @ (r"\color" | r"\textcolor") if self.article.xcolor => {
+                    let scoped = cmd == r"\textcolor";
+                    let color = Some(self.read_color(t.at)?);
+                    if scoped {
+                        self.group(flow, Style { color, ..style }, depth)?;
+                    } else {
+                        style.color = color;
+                        self.input.eat(" ");
                     }
-                    let link = self.article.links.len();
-                    self.article.links.push(uri);
-                    self.group(
-                        flow,
-                        Style {
-                            link: Some(link),
-                            ..style
-                        },
-                        depth,
-                    )?;
+                }
+                cmd @ (r"\url" | r"\nolinkurl") if self.article.url => {
+                    let active = self.article.hyperref && cmd == r"\url";
+                    let address = self.input.argument()?;
+                    if address.is_empty()
+                        || !address.bytes().all(|b| b.is_ascii_graphic() && b != b'\\')
+                    {
+                        return Err(Error::new(
+                            t.at,
+                            "expected a printable ASCII URL without spaces",
+                        ));
+                    }
+                    let label = Style {
+                        face: Face::Mono,
+                        ..style
+                    };
+                    let label = if active {
+                        self.link_style(address.clone(), label, t.at)?
+                    } else {
+                        label
+                    };
+                    flow.text
+                        .extend(address.chars().map(|c| Glyph::url(c, label)));
+                }
+                "\\href" => {
+                    let uri = self.input.link_target()?;
+                    let link_style = self.link_style(uri, style, t.at)?;
+                    self.group(flow, link_style, depth)?;
                 }
                 "\\faGlobe" | "\\faEnvelope" | "\\faPhone" | "\\faLinkedinIn" => {
                     let c = match self.input.text(t) {
@@ -570,15 +716,16 @@ impl Parser<'_> {
                         size: style.size * 1.25,
                         ..style
                     },
+                    depth + 1,
                 )?)),
-                r"\(" => flow.text.extend(self.math(r"\)", style)?),
-                "$" => flow.text.extend(self.math("$", style)?),
+                r"\(" => flow.text.extend(self.math(r"\)", style, depth + 1)?),
+                "$" => flow.text.extend(self.math("$", style, depth + 1)?),
                 "\\begin" => {
                     let env = self.input.argument()?;
                     let mut inner = Flow::default();
                     match env.as_str() {
                         "align" | "align*" | "equation" | "equation*" => {
-                            flow.block(Block::Equations(self.equations(&env, style, 0)?))
+                            flow.block(Block::Equations(self.equations(&env, style, depth + 1)?))
                         }
                         "frame" if self.article.class == Class::Beamer && end == "document" => {
                             self.input.spaces();
@@ -691,7 +838,7 @@ impl Parser<'_> {
                     } else {
                         None
                     };
-                    flow.block(Block::Item(label));
+                    flow.block(Block::Item(label, style.color));
                 }
                 s if self.macros.contains_key(s) => self.macros[s].expand(self.input, t.at)?,
                 "\\%" | "\\$" | "\\#" | "\\&" | "\\_" | "\\{" | "\\}" => flow
@@ -732,6 +879,7 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         latin_modern: p.article.latin_modern,
         face: Face::Roman,
         size: p.article.font_size("\\normalsize"),
+        color: None,
         link: None,
     };
     let mut flow = Flow::default();

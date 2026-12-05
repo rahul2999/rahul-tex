@@ -1,0 +1,36 @@
+\documentclass[11pt]{article}
+\usepackage{lmodern,geometry,xcolor,amsmath,graphicx,booktabs,url}
+\geometry{a5paper,landscape,hmargin={15mm,19mm},vmargin={13mm,14mm}}
+\definecolor{harbor}{RGB}{20,86,120}
+\colorlet{tide}{harbor!75!black}
+\usepackage[colorlinks=true,urlcolor=tide]{hyperref}
+\hypersetup{pdftitle={North pier survey},pdfauthor={Field team}}
+\graphicspath{{parts/}}
+\DeclareMathOperator{\rank}{rank}
+\pagestyle{empty}
+\begin{document}
+\section*{\textcolor{harbor}{North pier survey}}
+Two gauges recorded the morning tide. The harbor office checked the readings.
+
+\begin{tabular}{lrrr}
+\toprule
+Station & High & Low & Samples \\
+\cmidrule(lr){2-3}\cmidrule(l){4-4}
+North & 8 & 2 & 12 \\
+South & 7 & 3 & 10 \\
+\bottomrule
+\end{tabular}
+
+The response matrix has full rank.
+\[
+  \rank(M)=\operatorname{dim}(V)\quad\text{for both stations}
+\]
+
+\textcolor{tide}{Signal key}
+\par
+\includegraphics[width=60pt,height=18pt,keepaspectratio]{signal}
+
+Archive: \url{https://example.org/field_log?site=A%20B#north}
+
+Local identifier: \nolinkurl{north_pier_sample_12}.
+\end{document}

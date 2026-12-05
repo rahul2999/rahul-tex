@@ -45,10 +45,21 @@ fn standard_resource(face: Face) -> usize {
     }
 }
 
-fn content(page: &Page, a: &Article) -> String {
+fn content(page: &Page) -> String {
     let mut stream = String::new();
     for m in page {
         let (x, y) = (m.x, m.y);
+        let color = match &m.mark {
+            Mark::Text { style, .. } => style.color,
+            Mark::Rule { color, .. }
+            | Mark::Delimiter { color, .. }
+            | Mark::Radical { color, .. } => *color,
+            Mark::Image { .. } => None,
+        };
+        if let Some(color) = color {
+            let [r, g, b] = color.map(|v| f64::from(v) / 255.);
+            writeln!(stream, "q {r:.4} {g:.4} {b:.4} rg {r:.4} {g:.4} {b:.4} RG").unwrap();
+        }
         match &m.mark {
             Mark::Delimiter {
                 ch,
@@ -77,7 +88,9 @@ fn content(page: &Page, a: &Article) -> String {
                 )
                 .unwrap();
             }
-            Mark::Rule { width, thickness } => {
+            Mark::Rule {
+                width, thickness, ..
+            } => {
                 writeln!(
                     stream,
                     "q {thickness:.3} w {x:.3} {y:.3} m {:.3} {y:.3} l S Q",
@@ -92,10 +105,6 @@ fn content(page: &Page, a: &Article) -> String {
                 ..
             } => {
                 stream.push_str("q\n");
-                if style.link.is_some() && a.color_links {
-                    let [r, g, b] = a.link_color.map(|v| f64::from(v) / 255.);
-                    writeln!(stream, "{r:.4} {g:.4} {b:.4} rg {r:.4} {g:.4} {b:.4} RG").unwrap();
-                }
                 if let Some(icon) = text.chars().next().and_then(crate::icons::lookup) {
                     let scale = style.size / 512.;
                     let top = y + 448. * scale;
@@ -123,6 +132,9 @@ fn content(page: &Page, a: &Article) -> String {
                 }
                 stream.push_str("Q\n");
             }
+        }
+        if color.is_some() {
+            stream.push_str("Q\n");
         }
     }
     stream
@@ -313,7 +325,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
             )
             .into_bytes(),
         );
-        objects.push(stream_object(content(page, a).as_bytes(), ""));
+        objects.push(stream_object(content(page).as_bytes(), ""));
     }
     objects[1] = format!(
         "<< /Type /Pages /Kids [{kids}] /Count {} /MediaBox [0 0 {:.3} {:.3}] \
