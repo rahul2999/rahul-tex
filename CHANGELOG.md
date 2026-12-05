@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added native two-column conference layout, contents and caption lists, page footnotes, appendix counters and top-level PDF bookmarks.
+- Added paragraph and flexible-width table columns, spanning cells, multipage table headers and footers, literal listings and Java highlighting.
+- Added explicit project roots for shared inputs, Latin-1 input, author–year citations, binary EPS previews and compact storage for raster graphics.
+
 - Added project-local SVG and PDF support to `\includegraphics`. SVG paths and shapes stay sharp at any scale. Set `page=N` to include a page from a multi-page PDF with its crop, rotation, artwork and fonts.
 
 - Added `\rotatebox` for inline text and `tabular` tables, including rotated labels in cells. `\includegraphics` now embeds grayscale, RGB and CMYK JPEGs and reuses the compressed image across placements.

@@ -2,6 +2,42 @@
 use crate::layout::{Face, Style};
 mod metrics;
 
+/// WinAnsi characters outside the bundled Latin Modern subsets, with a base
+/// letter for advances shared by accented and unaccented standard-font glyphs.
+pub fn extended(c: char) -> Option<(u8, char)> {
+    let base = match c {
+        'À'..='Å' => 'A',
+        'à'..='å' => 'a',
+        'Ç' => 'C',
+        'ç' => 'c',
+        'È'..='Ë' => 'E',
+        'è'..='ë' => 'e',
+        'Ì'..='Ï' => 'I',
+        'ì'..='ï' => 'i',
+        'Ñ' => 'N',
+        'ñ' => 'n',
+        'Ò'..='Ö' => 'O',
+        'ò'..='ö' => 'o',
+        'Ù'..='Ü' => 'U',
+        'ù'..='ü' => 'u',
+        'Ý' => 'Y',
+        'ý' | 'ÿ' => 'y',
+        'Ø' => 'O',
+        'ø' => 'o',
+        'İ' => return Some((129, 'I')),
+        'Ş' => return Some((142, 'S')),
+        'ş' => return Some((141, 's')),
+        '‘' => return Some((145, '\'')),
+        '“' => return Some((147, '"')),
+        '”' => return Some((148, '"')),
+        '–' => return Some((150, '-')),
+        '—' => return Some((151, '-')),
+        '…' => return Some((133, '.')),
+        _ => return None,
+    };
+    Some((c as u8, base))
+}
+
 pub struct Font {
     pub resource: usize,
     pub name: &'static str,
@@ -47,7 +83,9 @@ pub fn latin_modern(style: Style) -> Option<&'static Font> {
         Face::Italic => 2,
         Face::Mono => 3,
         Face::BoldItalic => 4,
-        Face::Symbol => return None,
+        Face::Symbol | Face::Sans | Face::SansBold | Face::SansItalic | Face::SansBoldItalic => {
+            return None
+        }
     };
     Some(&metrics::FONTS[index])
 }

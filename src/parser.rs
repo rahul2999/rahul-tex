@@ -1,3 +1,4 @@
+mod listings;
 mod math;
 use crate::article::{dimension, Article, Class, Macro};
 use crate::input::{Error, Input, Result};
@@ -7,6 +8,7 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 struct Flow {
+    centered: bool,
     blocks: Vec<Block>,
     text: Vec<Glyph>,
 }
@@ -49,6 +51,10 @@ struct Parser<'a> {
     bibliography_item: usize,
     current_geometry: Option<crate::article::Geometry>,
     saved_geometry: HashMap<String, crate::article::Geometry>,
+    table_extra: f64,
+    table_stretch: f64,
+    footnote_number: usize,
+    float: Option<crate::layout::contents::Kind>,
     generated_bibliography: bool,
     bib: crate::bibliography::Bibliography,
     macros: HashMap<String, Macro>,
@@ -90,7 +96,9 @@ impl Parser<'_> {
     }
     fn nested(&mut self, flow: &mut Flow, style: Style, end: &str, depth: usize) -> Result<()> {
         let previous = self.structure.current.clone();
+        let lengths = (self.table_stretch, self.table_extra);
         let result = self.scope(flow, style, end, depth);
+        (self.table_stretch, self.table_extra) = lengths;
         self.structure.current = previous;
         result.map(|_| ())
     }
@@ -126,21 +134,114 @@ impl Parser<'_> {
                 } else {
                     style
                 };
-                self.field(name, &mut title, face, depth, at)?;
+                if name == r"\author" && self.article.class == Class::Conference {
+                    let mut authors = Flow::default();
+                    self.field(name, &mut authors, face, depth, at)?;
+                    let mut groups = vec![Vec::new()];
+                    for block in authors.blocks {
+                        if matches!(block, Block::AuthorBreak) {
+                            groups.push(Vec::new());
+                        } else {
+                            groups.last_mut().unwrap().push(block);
+                        }
+                    }
+                    let mut groups = groups.into_iter();
+                    while let Some(left) = groups.next() {
+                        if let Some(right) = groups.next() {
+                            title.block(Block::Mini(0.49, vec![Block::Center(left)]));
+                            title.block(Block::Text(vec![Glyph::new('\t', face)]));
+                            title.block(Block::Mini(0.49, vec![Block::Center(right)]));
+                        } else {
+                            title.block(Block::Center(left));
+                        }
+                        title.block(Block::Gap(3.));
+                    }
+                } else {
+                    self.field(name, &mut title, face, depth, at)?;
+                }
                 title.block(Block::Gap(4.));
             }
         }
-        flow.block(Block::Center(title.blocks));
+        if self.article.class == Class::Conference {
+            flow.block(Block::WideTitle(vec![Block::Center(title.blocks)]));
+        } else {
+            flow.block(Block::Center(title.blocks));
+        }
         Ok(())
     }
 
+    fn entry(
+        &mut self,
+        flow: &mut Flow,
+        kind: crate::layout::contents::Kind,
+        prefix: String,
+        title: String,
+    ) {
+        let id = self.article.directory.len();
+        let link = if self.article.hyperref && kind != crate::layout::contents::Kind::Bookmark {
+            let link = self.article.links.len();
+            self.article.links.push(String::new());
+            self.article.internal_links.insert(link, id);
+            Some(link)
+        } else {
+            None
+        };
+        self.article.directory.push(crate::layout::contents::Entry {
+            kind,
+            prefix,
+            title,
+            page: "1".into(),
+            physical: 0,
+            link,
+            link_page: self.article.linktocpage,
+        });
+        let text = std::mem::take(&mut flow.text);
+        flow.blocks.push(Block::Entry(id, text));
+    }
+    fn caption(&mut self, flow: &mut Flow, style: Style, depth: usize, at: usize) -> Result<()> {
+        use crate::layout::contents::Kind;
+        let kind = self
+            .float
+            .ok_or_else(|| Error::new(at, "caption requires a figure or table"))?;
+        let figure = kind == Kind::Figures;
+        let number = self
+            .structure
+            .caption(figure, self.article.class.chapters());
+        let short = self.input.options()?;
+        let style = if self.article.small_captions {
+            Style {
+                size: self.article.font_size(r"\small"),
+                ..style
+            }
+        } else {
+            style
+        };
+        let label_style = if self.article.bold_caption_label {
+            Style {
+                face: style.face.bold(),
+                ..style
+            }
+        } else {
+            style
+        };
+        flow.flush();
+        let caption = if figure { "Figure" } else { "Table" };
+        let label = format!("{caption} {number}: ");
+        flow.text
+            .extend(label.chars().map(|c| Glyph::new(c, label_style)));
+        self.group(flow, style, depth)?;
+        self.entry(flow, kind, String::new(), short);
+        Ok(())
+    }
     fn heading(&mut self, flow: &mut Flow, style: Style, depth: usize, level: usize) -> Result<()> {
         let starred = self.input.eat("*");
         let numbered = !starred && (level < 3 || !self.article.class.chapters());
-        if !starred {
-            // Only the full title is displayed in the body.
-            self.input.options()?;
-        }
+        let short = if starred {
+            String::new()
+        } else {
+            self.input.options()?
+        };
+        let mut prefix = String::new();
         if level == 0 {
             flow.block(Block::PageBreak {
                 recto: self.article.recto_chapters,
@@ -155,8 +256,14 @@ impl Parser<'_> {
         if numbered {
             let number = self.structure.step(level, self.article.class.chapters());
             if level == 0 {
+                prefix = format!("{number} ");
+                let kind = if self.structure.appendix {
+                    "Appendix"
+                } else {
+                    "Chapter"
+                };
                 flow.text.extend(
-                    format!("Chapter {number}")
+                    format!("{kind} {number}")
                         .chars()
                         .map(|c| Glyph::new(c, heading)),
                 );
@@ -168,6 +275,9 @@ impl Parser<'_> {
             }
         }
         self.group(flow, heading, depth)?;
+        if numbered {
+            self.entry(flow, crate::layout::contents::Kind::Contents, prefix, short);
+        }
         flow.block(Block::Gap(6.));
         Ok(())
     }
@@ -306,28 +416,72 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn table(&mut self, style: Style, depth: usize, at: usize) -> Result<Block> {
+    fn table(&mut self, style: Style, depth: usize, at: usize, env: &str) -> Result<Block> {
+        use crate::layout::table::{Cell, Columns, Section};
         use crate::layout::TableRow;
-        let columns: Vec<char> = self
-            .input
-            .argument()?
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        if columns.is_empty() || !columns.iter().all(|c| matches!(c, 'l' | 'c' | 'r')) {
-            return Err(Error::new(at, "supported table columns are l, c, and r"));
+        let requested = if env == "tabularx" {
+            Some(crate::graphics::Extent::parse(
+                &self.input.argument()?,
+                style.size,
+                at,
+            )?)
+        } else {
+            None
+        };
+        let mut columns = Columns::parse(&self.input.argument()?, style.size, at)?;
+        columns.long = env == "longtable";
+        columns.target = requested;
+        columns.extra = self.table_extra;
+        if requested.is_none() && columns.flexible() {
+            return Err(Error::new(at, "X columns require tabularx"));
         }
+        columns.stretch = self.table_stretch;
         let mut rows = Vec::new();
         let mut cells = Vec::new();
         loop {
             self.input.spaces();
             if cells.is_empty() {
                 let cmd = self.input.peek();
+                if env == "longtable" {
+                    if let Some(section) = Section::from_command(cmd) {
+                        self.input.pop()?;
+                        rows.push(TableRow::Section(section));
+                        continue;
+                    }
+                    if cmd == r"\caption" {
+                        self.input.pop()?;
+                        let outer = self.float.replace(crate::layout::contents::Kind::Tables);
+                        let mut caption = Flow::default();
+                        self.caption(&mut caption, style, depth, at)?;
+                        self.float = outer;
+                        if let Some(Block::Entry(id, text)) = caption.blocks.pop() {
+                            rows.push(TableRow::Caption(id, text));
+                        }
+                        self.input.spaces();
+                        while self.input.eat(r"\label") {
+                            self.structure.label(self.input.argument()?, at)?;
+                            self.input.spaces();
+                        }
+                        self.input.eat(r"\\");
+                        continue;
+                    }
+                }
+                if cmd == r"\cline" {
+                    self.input.pop()?;
+                    let mut rule = self.partial_rule(columns.widths.len(), style.size, at)?;
+                    rule.thickness = 0.4;
+                    rows.push(TableRow::PartialRules(vec![rule], style.color, 0.));
+                    continue;
+                }
                 if self.article.booktabs && cmd == r"\cmidrule" {
                     let mut rules = Vec::new();
                     while self.input.peek() == r"\cmidrule" {
                         let start = self.input.pop()?;
-                        rules.push(self.partial_rule(columns.len(), style.size, start.at)?);
+                        rules.push(self.partial_rule(
+                            columns.widths.len(),
+                            style.size,
+                            start.at,
+                        )?);
                         self.input.spaces();
                     }
                     rows.push(TableRow::PartialRules(rules, style.color, style.size));
@@ -391,19 +545,69 @@ impl Parser<'_> {
             }
             let mut cell = Flow::default();
             let previous = self.structure.current.clone();
-            let boundary = self.scope(&mut cell, style, "tabular", depth + 1)?;
+            let mut row_span = 1;
+            let mut cell_width = None;
+            if self.article.multirow && self.input.eat(r"\multirow") {
+                row_span = self
+                    .input
+                    .argument()?
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| (1..=4096).contains(n))
+                    .ok_or_else(|| Error::new(at, "invalid multirow span"))?;
+                let width = self.input.argument()?;
+                if !matches!(width.trim(), "*" | "=" | "0") {
+                    cell_width = Some(crate::graphics::Extent::parse(&width, style.size, at)?);
+                }
+                self.group(&mut cell, style, depth)?;
+            }
+            let (span, align) = if self.input.eat(r"\multicolumn") {
+                let span = self
+                    .input
+                    .argument()?
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| *n > 0 && *n <= columns.widths.len())
+                    .ok_or_else(|| Error::new(at, "invalid multicolumn span"))?;
+                let options = self.input.argument()?;
+                let code = match options.trim_matches('|') {
+                    "l" => 'l',
+                    "r" => 'r',
+                    "c" => 'c',
+                    _ => return Err(Error::new(at, "expected l, c or r for multicolumn")),
+                };
+                self.group(&mut cell, style, depth)?;
+                (span, Some(code))
+            } else {
+                (1, None)
+            };
+            let boundary = self.scope(&mut cell, style, env, depth + 1)?;
             self.structure.current = previous;
-            if !cell.blocks.is_empty() {
-                return Err(Error::new(at, "table cells require inline content"));
+            let column = cells.iter().map(|c: &Cell| c.span).sum::<usize>();
+            if !cell.blocks.is_empty() && !columns.paragraph(column) && cell_width.is_none() {
+                return Err(Error::new(at, "block content requires a paragraph column"));
             }
             while cell.text.last().is_some_and(|g| g.c == ' ') {
                 cell.text.pop();
             }
-            if boundary == Boundary::End && cell.text.is_empty() && cells.is_empty() {
+            if boundary == Boundary::End
+                && cell.text.is_empty()
+                && cell.blocks.is_empty()
+                && cells.is_empty()
+            {
                 break;
             }
-            cells.push(cell.text);
-            if cells.len() > columns.len() {
+            cells.push(Cell {
+                blocks: cell.blocks,
+                text: cell.text,
+                span,
+                align,
+                row_span,
+                cell_width,
+            });
+            if cells.iter().map(|c| c.span).sum::<usize>() > columns.widths.len() {
                 return Err(Error::new(at, "too many cells in table row"));
             }
             if boundary != Boundary::Cell {
@@ -462,8 +666,12 @@ impl Parser<'_> {
                         flow.block(Block::ParagraphBreak);
                     }
                 }
-                "&" if end == "tabular" => return Ok(Boundary::Cell),
-                "\\\\" if end == "tabular" => return Ok(Boundary::Row),
+                "&" if matches!(end, "tabular" | "longtable" | "tabularx") => {
+                    return Ok(Boundary::Cell)
+                }
+                "\\\\" if matches!(end, "tabular" | "longtable" | "tabularx") => {
+                    return Ok(Boundary::Row)
+                }
                 "\\\\" => flow.flush(),
                 "\\input" => self.input.input_file(t.at, false)?,
                 r"\include" => {
@@ -472,11 +680,14 @@ impl Parser<'_> {
                 }
                 "~" => flow.text.push(Glyph::new('\u{a0}', style)),
                 "\\hfill" => flow.text.push(Glyph::new('\t', style)),
-                "\\vspace" => flow.block(Block::Gap(dimension(
-                    &self.input.argument()?,
-                    style.size,
-                    t.at,
-                )?)),
+                "\\vspace" => {
+                    self.input.eat("*");
+                    flow.block(Block::Gap(dimension(
+                        &self.input.argument()?,
+                        style.size,
+                        t.at,
+                    )?));
+                }
                 "\\hrule" => {
                     self.input.spaces();
                     let mut height = 0.4;
@@ -500,6 +711,21 @@ impl Parser<'_> {
                     }
                     flow.block(Block::Rule(height, style.color));
                 }
+                r"\hline" if self.float == Some(crate::layout::contents::Kind::Tables) => {
+                    flow.block(Block::Rule(0.4, style.color))
+                }
+                r"\efbox" if self.article.efbox => {
+                    let mut inner = Flow::default();
+                    self.group(&mut inner, style, depth)?;
+                    inner.flush();
+                    if let [Block::Image(_, size)] = inner.blocks.as_mut_slice() {
+                        size.framed = true;
+                        flow.flush();
+                        flow.blocks.extend(inner.blocks);
+                    } else {
+                        return Err(Error::new(t.at, "efbox requires one graphic"));
+                    }
+                }
                 r"\rotatebox" if self.article.graphics => {
                     self.rotate_box(flow, style, depth, t.at)?
                 }
@@ -516,12 +742,68 @@ impl Parser<'_> {
                     let image = self.article.images.load(&file, size.page, t.at)?;
                     flow.block(Block::Image(image, size));
                 }
+                cmd @ (r"\title" | r"\author" | r"\date") => {
+                    let name = cmd.to_owned();
+                    self.article.fields.insert(name, self.input.group()?);
+                }
                 r"\maketitle" if !matches!(self.article.class, Class::Letter | Class::Beamer) => {
                     self.title(flow, style, depth, t.at)?
                 }
                 r"\titlepage" if self.article.class == Class::Beamer => {
                     self.title(flow, style, depth, t.at)?
                 }
+                r"\IEEEauthorblockN" | r"\IEEEauthorblockA"
+                    if self.article.class == Class::Conference =>
+                {
+                    flow.flush();
+                    self.group(flow, style, depth)?;
+                    flow.flush();
+                }
+                r"\and" if self.article.class == Class::Conference => {
+                    flow.block(Block::AuthorBreak)
+                }
+                r"\textsuperscript" => {
+                    let start = self.structure.reference_count();
+                    let mut inner = Flow::default();
+                    self.group(
+                        &mut inner,
+                        Style {
+                            size: style.size * 0.7,
+                            ..style
+                        },
+                        depth,
+                    )?;
+                    if self.structure.reference_count() != start {
+                        return Err(Error::new(
+                            t.at,
+                            "references inside text superscripts are unsupported",
+                        ));
+                    }
+                    if !inner.blocks.is_empty() {
+                        return Err(Error::new(t.at, "expected inline superscript"));
+                    }
+                    let mut b = crate::layout::math::MathBox::default();
+                    b.place(
+                        crate::layout::math::MathBox::from_glyphs(&inner.text),
+                        0.,
+                        -style.size * 0.45,
+                    );
+                    flow.text.push(Glyph::formula(b, style));
+                }
+                r"\centerline" => {
+                    let mut inner = Flow::default();
+                    self.group(&mut inner, style, depth)?;
+                    inner.flush();
+                    flow.block(Block::Center(inner.blocks));
+                }
+                r"\medskip" | r"\bigskip" => {
+                    flow.block(Block::Gap(if self.input.text(t) == r"\medskip" {
+                        6.
+                    } else {
+                        12.
+                    }))
+                }
+                r"\tikz" if self.article.tikz => self.circle(flow, style, t.at)?,
                 r"\frametitle" if end == "frame" => {
                     flow.flush();
                     self.group(
@@ -562,7 +844,7 @@ impl Parser<'_> {
                 r"\section"
                     if matches!(
                         self.article.class,
-                        Class::Article | Class::Report | Class::Book
+                        Class::Article | Class::Report | Class::Book | Class::Conference
                     ) =>
                 {
                     self.heading(flow, style, depth, 1)?
@@ -570,7 +852,7 @@ impl Parser<'_> {
                 r"\subsection"
                     if matches!(
                         self.article.class,
-                        Class::Article | Class::Report | Class::Book
+                        Class::Article | Class::Report | Class::Book | Class::Conference
                     ) =>
                 {
                     self.heading(flow, style, depth, 2)?
@@ -578,7 +860,7 @@ impl Parser<'_> {
                 r"\subsubsection"
                     if matches!(
                         self.article.class,
-                        Class::Article | Class::Report | Class::Book
+                        Class::Article | Class::Report | Class::Book | Class::Conference
                     ) =>
                 {
                     self.heading(flow, style, depth, 3)?
@@ -596,6 +878,14 @@ impl Parser<'_> {
                         flow.text.push(Glyph::new(')', style));
                     }
                 }
+                r"\cite" | r"\citep" | r"\nocite" | r"\bibliography" | r"\printbibliography"
+                    if self.article.biblatex =>
+                {
+                    return Err(Error::new(
+                        t.at,
+                        "BibLaTeX citations and bibliography generation are unsupported",
+                    ));
+                }
                 r"\bibliographystyle" => {
                     self.article.bib_order = crate::bibliography::Order::parse(self.input, t.at)?
                 }
@@ -612,10 +902,12 @@ impl Parser<'_> {
                         self.bib.request(key, t.at);
                     }
                 }
-                r"\cite" => {
+                cmd @ (r"\cite" | r"\citep") if cmd == r"\cite" || self.article.natbib => {
+                    let parentheses = cmd == r"\citep";
                     let note = self.input.optional_tokens()?;
                     let keys = self.input.argument()?;
-                    flow.text.push(Glyph::new('[', style));
+                    flow.text
+                        .push(Glyph::new(if parentheses { '(' } else { '[' }, style));
                     for (i, key) in keys.split(',').map(str::trim).enumerate() {
                         if key.is_empty() {
                             return Err(Error::new(t.at, "expected a citation key"));
@@ -635,7 +927,8 @@ impl Parser<'_> {
                         self.input.push_group(&note, t.at)?;
                         self.nested(flow, style, "}", depth + 1)?;
                     }
-                    flow.text.push(Glyph::new(']', style));
+                    flow.text
+                        .push(Glyph::new(if parentheses { ')' } else { ']' }, style));
                 }
                 r"\newblock" if end == "thebibliography" => {
                     if !flow.text.last().is_some_and(|g| g.c == ' ') {
@@ -696,11 +989,215 @@ impl Parser<'_> {
                     self.current_geometry = Some(layout);
                     flow.block(Block::Geometry(layout));
                 }
+                r"\setlength" => {
+                    self.input.spaces();
+                    let name = if self.input.peek() == "{" {
+                        self.input.argument()?
+                    } else {
+                        let t = self.input.pop()?;
+                        self.input.text(t).to_owned()
+                    };
+                    if name != r"\extrarowheight" {
+                        return Err(Error::new(t.at, "unsupported document length register"));
+                    }
+                    self.table_extra = dimension(&self.input.argument()?, style.size, t.at)?;
+                }
+                r"\renewcommand" => {
+                    let name = self.input.argument()?;
+                    if name == r"\contentsname" {
+                        self.article.contents_name = self.input.argument()?;
+                        continue;
+                    }
+                    if name != r"\arraystretch" {
+                        return Err(Error::new(
+                            t.at,
+                            "unsupported command redefinition in document",
+                        ));
+                    }
+                    self.table_stretch = self
+                        .input
+                        .argument()?
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|n| n.is_finite() && *n > 0. && *n <= 10.)
+                        .ok_or_else(|| Error::new(t.at, "invalid arraystretch"))?;
+                }
+                r"\appendix" => self.structure.appendix(),
+                r"\pagenumbering" if end == "document" => {
+                    use crate::layout::contents::Numbering;
+                    let number = match self.input.argument()?.as_str() {
+                        "roman" => Numbering::Roman,
+                        "Roman" => Numbering::UpperRoman,
+                        "arabic" => Numbering::Arabic,
+                        _ => return Err(Error::new(t.at, "unsupported page numbering")),
+                    };
+                    flow.block(Block::Numbering(number));
+                }
+                r"\tableofcontents" | r"\listoffigures" | r"\listoftables" if end == "document" => {
+                    use crate::layout::contents::Kind;
+                    let kind = match self.input.text(t) {
+                        r"\tableofcontents" => Kind::Contents,
+                        r"\listoffigures" => Kind::Figures,
+                        _ => Kind::Tables,
+                    };
+                    if self.article.class.chapters() {
+                        flow.block(Block::PageBreak {
+                            recto: self.article.recto_chapters,
+                        });
+                    }
+                    let name = if kind == Kind::Contents {
+                        &self.article.contents_name
+                    } else {
+                        kind.title()
+                    };
+                    flow.block(Block::Text(
+                        name.chars()
+                            .map(|c| {
+                                Glyph::new(
+                                    c,
+                                    Style {
+                                        size: style.size * 1.65,
+                                        face: Face::Bold,
+                                        ..style
+                                    },
+                                )
+                            })
+                            .collect(),
+                    ));
+                    flow.block(Block::Gap(style.size));
+                    flow.block(Block::Directory(kind, style));
+                }
+                r"\addcontentsline" if end == "document" => {
+                    use crate::layout::contents::Kind;
+                    let kind = match self.input.argument()?.as_str() {
+                        "toc" => Kind::Contents,
+                        "lof" => Kind::Figures,
+                        "lot" => Kind::Tables,
+                        _ => return Err(Error::new(t.at, "unsupported contents list")),
+                    };
+                    let _level = self.input.argument()?;
+                    let mut item = Flow::default();
+                    self.group(&mut item, style, depth)?;
+                    if !item.blocks.is_empty() || item.text.iter().any(|g| g.c == '\0') {
+                        return Err(Error::new(t.at, "expected inline contents entry"));
+                    }
+                    flow.flush();
+                    self.entry(
+                        flow,
+                        kind,
+                        String::new(),
+                        item.text.iter().map(|g| g.c).collect(),
+                    );
+                }
+                r"\pdfbookmark" if self.article.hyperref => {
+                    let level = self.input.options()?;
+                    if !level.is_empty() && level != "0" {
+                        return Err(Error::new(
+                            t.at,
+                            "only top-level PDF bookmarks are supported",
+                        ));
+                    }
+                    let title = self.input.argument()?;
+                    let _name = self.input.argument()?;
+                    flow.flush();
+                    self.entry(
+                        flow,
+                        crate::layout::contents::Kind::Bookmark,
+                        String::new(),
+                        title,
+                    );
+                }
+                r"\thispagestyle" => {
+                    let visible = match self.input.argument()?.as_str() {
+                        "plain" => true,
+                        "empty" => false,
+                        _ => return Err(Error::new(t.at, "unsupported page style")),
+                    };
+                    flow.block(Block::PageStyle(visible));
+                }
+                r"\phantomsection" if self.article.hyperref => (),
+                r"\protect" => (),
+                cmd @ (r"\footnote" | r"\footnotemark" | r"\footnotetext") => {
+                    if self.article.class == Class::Conference {
+                        return Err(Error::new(
+                            t.at,
+                            "footnotes in conference columns are unsupported",
+                        ));
+                    }
+                    let cmd = cmd.to_owned();
+                    let option = self.input.options()?;
+                    let number = if option.is_empty() {
+                        if cmd != r"\footnotetext" {
+                            self.footnote_number += 1;
+                        }
+                        self.footnote_number
+                    } else {
+                        option
+                            .parse::<usize>()
+                            .map_err(|_| Error::new(t.at, "invalid footnote number"))?
+                    };
+                    let small = Style {
+                        size: self.article.font_size(r"\footnotesize"),
+                        ..style
+                    };
+                    let mut marker = crate::layout::math::MathBox::default();
+                    if cmd != r"\footnotetext" {
+                        let digits = number
+                            .to_string()
+                            .chars()
+                            .map(|c| {
+                                Glyph::new(
+                                    c,
+                                    Style {
+                                        size: style.size * 0.65,
+                                        ..style
+                                    },
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        marker.place(
+                            crate::layout::math::MathBox::from_glyphs(&digits),
+                            0.,
+                            -style.size * 0.4,
+                        );
+                    }
+                    if cmd != r"\footnotemark" {
+                        let start = self.structure.reference_count();
+                        let mut body = Flow::default();
+                        body.text
+                            .extend(format!("{number} ").chars().map(|c| Glyph::new(c, small)));
+                        self.group(&mut body, small, depth)?;
+                        if self.structure.reference_count() != start {
+                            return Err(Error::new(
+                                t.at,
+                                "cross-references inside footnotes are unsupported",
+                            ));
+                        }
+                        body.flush();
+                        let id = self.article.footnotes.len();
+                        self.article.footnotes.push(body.blocks);
+                        marker.marks.push(crate::layout::Positioned {
+                            x: 0.,
+                            y: 0.,
+                            mark: crate::layout::Mark::Note(id),
+                        });
+                    }
+                    flow.text.push(Glyph::formula(marker, style));
+                }
+                r"\dirtree" if self.article.dirtree => {
+                    self.directory_tree(flow, style, depth, t.at)?
+                }
+                r"\caption" => self.caption(flow, style, depth, t.at)?,
+                r"\centering" if self.float.is_some() => {
+                    flow.centered = true;
+                    self.input.spaces();
+                }
                 r"\newpage" | r"\clearpage" => flow.block(Block::PageBreak { recto: false }),
-                r"\textbf" | r"\textit" | r"\emph" | r"\texttt" => {
+                r"\textbf" | r"\textit" | r"\emph" | r"\texttt" | r"\textsf" => {
                     let face = match self.input.text(t) {
                         "\\textbf" => style.face.bold(),
                         "\\textit" => style.face.italic(),
+                        r"\textsf" => style.face.sans(),
                         r"\emph" => match style.face {
                             Face::Italic => Face::Roman,
                             Face::BoldItalic => Face::Bold,
@@ -710,7 +1207,8 @@ impl Parser<'_> {
                     };
                     self.group(flow, Style { face, ..style }, depth)?;
                 }
-                "\\Large" | "\\LARGE" | "\\small" | "\\normalsize" => {
+                r"\tiny" | r"\scriptsize" | r"\footnotesize" | r"\small" | r"\normalsize"
+                | r"\large" | r"\Large" | r"\LARGE" | r"\huge" | r"\Huge" => {
                     style.size = self.article.font_size(self.input.text(t));
                     self.input.eat(" ");
                 }
@@ -732,6 +1230,7 @@ impl Parser<'_> {
                     style.face = style.face.bold();
                     self.input.eat(" ");
                 }
+                r"\dots" | r"\ldots" => flow.text.push(Glyph::new('…', style)),
                 "\\LaTeX" => {
                     self.input.expect("{")?;
                     self.input.expect("}")?;
@@ -753,7 +1252,14 @@ impl Parser<'_> {
                 }
                 cmd @ (r"\url" | r"\nolinkurl") if self.article.url => {
                     let active = self.article.hyperref && cmd == r"\url";
-                    let address = self.input.argument()?;
+                    let address = self
+                        .input
+                        .argument()?
+                        .trim()
+                        .replace(r"\#", "#")
+                        .replace(r"\_", "_")
+                        .replace(r"\%", "%")
+                        .replace(r"\&", "&");
                     if address.is_empty()
                         || !address.bytes().all(|b| b.is_ascii_graphic() && b != b'\\')
                     {
@@ -841,7 +1347,76 @@ impl Parser<'_> {
                             self.nested(flow, style, "letter", depth + 1)?;
                             flow.block(Block::PageBreak { recto: false });
                         }
-                        "tabular" => flow.block(self.table(style, depth, t.at)?),
+                        "abstract" | "IEEEkeywords" if self.article.class == Class::Conference => {
+                            flow.flush();
+                            let prefix = if env == "abstract" {
+                                "Abstract—"
+                            } else {
+                                "Index Terms—"
+                            };
+                            let bold = Style {
+                                face: Face::Bold,
+                                ..style
+                            };
+                            flow.text
+                                .extend(prefix.chars().map(|c| Glyph::new(c, bold)));
+                            self.nested(flow, style, &env, depth + 1)?;
+                            flow.block(Block::Gap(style.size * 0.5));
+                        }
+                        "adjustbox" if self.article.adjustbox => {
+                            let specs = self.input.argument()?;
+                            let mut width = None;
+                            let mut center = false;
+                            for option in specs.split(',').map(str::trim) {
+                                if let Some(dim) = option.strip_prefix("minipage=") {
+                                    width = Some(crate::graphics::Extent::parse(
+                                        dim, style.size, t.at,
+                                    )?);
+                                } else if option == "center" {
+                                    center = true;
+                                } else {
+                                    return Err(Error::new(t.at, "unsupported adjustbox option"));
+                                }
+                            }
+                            let width = width.ok_or_else(|| {
+                                Error::new(t.at, "adjustbox requires minipage width")
+                            })?;
+                            self.nested(&mut inner, style, &env, depth + 1)?;
+                            inner.flush();
+                            flow.block(Block::FixedBox(width, center, inner.blocks));
+                        }
+                        "minted" if self.article.minted => self.listing(flow, style, t.at)?,
+                        "figure" | "table" => {
+                            use crate::layout::contents::Kind;
+                            let flags = self.input.options()?;
+                            if !(flags.chars().all(|c| "htbp!".contains(c)) || flags == "H") {
+                                return Err(Error::new(t.at, "unsupported float placement"));
+                            }
+                            if self.float.is_some() {
+                                return Err(Error::new(t.at, "floats cannot be nested"));
+                            }
+                            self.float = Some(if env == "figure" {
+                                Kind::Figures
+                            } else {
+                                Kind::Tables
+                            });
+                            self.nested(&mut inner, style, &env, depth + 1)?;
+                            self.float = None;
+                            inner.flush();
+                            let blocks = if inner.centered {
+                                vec![Block::Center(inner.blocks)]
+                            } else {
+                                inner.blocks
+                            };
+                            flow.block(Block::Float(blocks));
+                        }
+                        "tabular" | "longtable" | "tabularx"
+                            if env == "tabular"
+                                || (env == "longtable" && self.article.longtable)
+                                || (env == "tabularx" && self.article.tabularx) =>
+                        {
+                            flow.block(self.table(style, depth, t.at, &env)?)
+                        }
                         "center" => {
                             self.nested(&mut inner, style, "center", depth + 1)?;
                             inner.flush();
@@ -927,7 +1502,10 @@ impl Parser<'_> {
                 }
                 s => {
                     let c = s.chars().next().unwrap();
-                    if (c.is_ascii_graphic() && !"}$#&_^~".contains(c)) || c == '’' {
+                    if (c.is_ascii_graphic() && !"}$#_^~".contains(c))
+                        || c == '’'
+                        || crate::fonts::extended(c).is_some()
+                    {
                         flow.text.push(Glyph::new(c, style));
                     } else {
                         return Err(Error::new(
@@ -950,6 +1528,10 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         bibliography_item: 0,
         current_geometry: None,
         saved_geometry: HashMap::new(),
+        table_extra: 0.,
+        table_stretch: 1.,
+        footnote_number: 0,
+        float: None,
         generated_bibliography: false,
         bib: Default::default(),
         macros: HashMap::new(),

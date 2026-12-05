@@ -23,6 +23,8 @@ enum Value {
 pub struct Structure {
     counters: [usize; 4],
     equation_number: usize,
+    float_numbers: [usize; 2],
+    pub appendix: bool,
     pub current: Option<String>,
     labels: HashMap<String, String>,
     references: Vec<(Target, usize)>,
@@ -33,19 +35,49 @@ impl Structure {
     pub fn step(&mut self, level: usize, chapters: bool) -> String {
         if level == 0 {
             self.equation_number = 0;
+            self.float_numbers = [0; 2];
         }
         self.counters[level] += 1;
         self.counters[level + 1..].fill(0);
         let first = usize::from(!chapters);
         let number = self.counters[first..=level]
             .iter()
-            .map(usize::to_string)
+            .enumerate()
+            .map(|(i, n)| {
+                if i == 0 && self.appendix {
+                    alphabetic(*n)
+                } else {
+                    n.to_string()
+                }
+            })
             .collect::<Vec<_>>()
             .join(".");
         self.current = Some(number.clone());
         number
     }
 
+    pub fn appendix(&mut self) {
+        self.counters = [0; 4];
+        self.appendix = true;
+        self.current = None;
+    }
+    pub fn caption(&mut self, figure: bool, chapters: bool) -> String {
+        let counter = &mut self.float_numbers[usize::from(!figure)];
+        *counter += 1;
+        let chapter = self.counters[0];
+        let number = if chapters && chapter > 0 {
+            let prefix = if self.appendix {
+                alphabetic(chapter)
+            } else {
+                chapter.to_string()
+            };
+            format!("{prefix}.{counter}")
+        } else {
+            counter.to_string()
+        };
+        self.current = Some(number.clone());
+        number
+    }
     pub fn equation(&mut self, chapters: bool, label: Option<(String, usize)>) -> Result<String> {
         self.equation_number += 1;
         let n = if chapters && self.counters[0] > 0 {
@@ -192,17 +224,24 @@ impl Structure {
                     Block::Bibliography => {
                         *block = Block::List(entries.take().expect("loaded bibliography"))
                     }
-                    Block::Text(glyphs) => substitute(glyphs, values),
+                    Block::Text(glyphs) | Block::Entry(_, glyphs) => substitute(glyphs, values),
                     Block::Table(_, rows) => {
                         for row in rows {
+                            if let crate::layout::TableRow::Caption(_, text) = row {
+                                substitute(text, values);
+                            }
                             if let crate::layout::TableRow::Cells(cells) = row {
                                 for cell in cells {
-                                    substitute(cell, values);
+                                    replace(&mut cell.blocks, values, entries);
+                                    substitute(&mut cell.text, values);
                                 }
                             }
                         }
                     }
-                    Block::LetterIndent(children)
+                    Block::FixedBox(_, _, children)
+                    | Block::WideTitle(children)
+                    | Block::Float(children)
+                    | Block::LetterIndent(children)
                     | Block::Frame(children)
                     | Block::Center(children)
                     | Block::List(children)
@@ -216,6 +255,15 @@ impl Structure {
     }
 }
 
+pub(crate) fn alphabetic(mut number: usize) -> String {
+    let mut digits = Vec::new();
+    while number > 0 {
+        number -= 1;
+        digits.push((b'A' + (number % 26) as u8) as char);
+        number /= 26;
+    }
+    digits.into_iter().rev().collect()
+}
 pub fn item_number(levels: &[usize], at: usize) -> Result<(String, String)> {
     let mut reference = String::new();
     let mut marker = String::new();

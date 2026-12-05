@@ -1,4 +1,4 @@
-//! Resolve project-local BibTeX databases to numeric citations before layout.
+//! Resolve project-local BibTeX databases to citations before layout.
 mod bst;
 mod database;
 use crate::input::{Error, Input, Result};
@@ -12,6 +12,7 @@ pub enum Order {
     #[default]
     Plain,
     Unsorted,
+    AuthorYear,
     Custom {
         path: PathBuf,
         program: Box<bst::Program>,
@@ -20,6 +21,9 @@ pub enum Order {
 impl Order {
     pub fn parse(input: &mut Input, at: usize) -> Result<Self> {
         match input.argument()?.trim() {
+            "apalike" if !input.project_has(std::path::Path::new("apalike.bst"), at)? => {
+                Ok(Self::AuthorYear)
+            }
             "plain" if !input.project_has(std::path::Path::new("plain.bst"), at)? => {
                 Ok(Self::Plain)
             }
@@ -187,16 +191,44 @@ impl Bibliography {
                 style,
             }));
         }
-        if matches!(order, Order::Plain) {
+        if matches!(order, Order::Plain | Order::AuthorYear) {
             selected.sort_by_cached_key(|&key| db.entries[key].sort_key(key));
         }
+        let author_year = matches!(order, Order::AuthorYear);
+        let mut counts = HashMap::<String, usize>::new();
+        let mut labels = Vec::with_capacity(selected.len());
+        for (index, key) in selected.iter().enumerate() {
+            let label = if author_year {
+                db.entries[*key].author_year(key)?
+            } else {
+                (index + 1).to_string()
+            };
+            *counts.entry(label.clone()).or_default() += 1;
+            labels.push(label);
+        }
+        let mut seen = HashMap::<String, usize>::new();
         let mut blocks = Vec::new();
-        for (index, key) in selected.into_iter().enumerate() {
+        for (index, (key, mut label)) in selected.into_iter().zip(labels).enumerate() {
             let entry = &db.entries[key];
             let number = index + 1;
-            structure.bibliography_item(key.into(), number.to_string(), entry.at)?;
-            blocks.push(Block::Item(Some(format!("[{number}]")), style.color));
-            blocks.push(Block::Text(entry.format(style)?));
+            let suffix = if counts[&label] > 1 {
+                let index = seen.entry(label.clone()).or_default();
+                *index += 1;
+                crate::structure::alphabetic(*index).to_ascii_lowercase()
+            } else {
+                String::new()
+            };
+            label.push_str(&suffix);
+            structure.bibliography_item(key.into(), label, entry.at)?;
+            blocks.push(Block::Item(
+                Some(if author_year {
+                    String::new()
+                } else {
+                    format!("[{number}]")
+                }),
+                style.color,
+            ));
+            blocks.push(Block::Text(entry.format(style, &suffix)?));
         }
         Ok(Some(Formatted::Native(blocks)))
     }
@@ -267,7 +299,38 @@ impl Entry {
         )
     }
 
-    fn format(&self, style: Style) -> Result<Vec<Glyph>> {
+    fn author_year(&self, key: &str) -> Result<String> {
+        let mut names = split_names(self.field("author"));
+        if names.is_empty() {
+            names = split_names(self.field("editor"));
+        }
+        let surnames = names
+            .iter()
+            .map(|name| {
+                let surname = if name.starts_with('{') {
+                    name
+                } else if let Some((last, _)) = name.split_once(',') {
+                    last
+                } else {
+                    name.split_whitespace().last().unwrap_or(name)
+                };
+                plain_text(surname, self.at)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let label = match surnames.as_slice() {
+            [] => key.to_owned(),
+            [one] => one.clone(),
+            [a, b] => format!("{a} and {b}"),
+            [first, ..] => format!("{first} et al."),
+        };
+        let year = self.field("year");
+        Ok(if year.is_empty() {
+            label
+        } else {
+            format!("{label}, {year}")
+        })
+    }
+    fn format(&self, style: Style, suffix: &str) -> Result<Vec<Glyph>> {
         let mut out = Vec::new();
         let mut sentence = |text: String, italic: bool| -> Result<()> {
             if text.trim().is_empty() {
@@ -384,7 +447,8 @@ impl Entry {
                 details.push(self.field(field).to_owned());
             }
         }
-        let date = [self.field("month"), self.field("year")]
+        let year = format!("{}{suffix}", self.field("year"));
+        let date = [self.field("month"), year.as_str()]
             .into_iter()
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
@@ -406,12 +470,37 @@ impl Entry {
 
 fn plain_text(value: &str, at: usize) -> Result<String> {
     let mut out = String::new();
-    let mut chars = value.chars();
+    let mut chars = value.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
             '{' | '}' => (),
             '\\' => match chars.next() {
                 Some(c @ ('&' | '%' | '#' | '_' | '$' | '{' | '}')) => out.push(c),
+                Some('o' | 'O' | 'c') if chars.peek().is_some_and(|c| c.is_ascii_alphabetic()) => {
+                    return Err(Error::new(at, "unsupported bibliography text command"))
+                }
+                Some('o') => out.push('ø'),
+                Some('O') => out.push('Ø'),
+                Some(mark @ ('\'' | '`' | '^' | '"' | '~' | 'c' | '.')) => {
+                    let mut c = chars.next();
+                    if c == Some('{') {
+                        c = chars.next();
+                    }
+                    let (base, accented) = match mark {
+                        '\'' => ("AEIOUYaeiouy", "ÁÉÍÓÚÝáéíóúý"),
+                        '`' => ("AEIOUaeiou", "ÀÈÌÒÙàèìòù"),
+                        '^' => ("AEIOUaeiou", "ÂÊÎÔÛâêîôû"),
+                        '"' => ("AEIOUaeiouy", "ÄËÏÖÜäëïöüÿ"),
+                        '~' => ("ANOano", "ÃÑÕãñõ"),
+                        'c' => ("CScs", "ÇŞçş"),
+                        _ => ("I", "İ"),
+                    };
+                    let mapped = c
+                        .and_then(|ch| base.chars().position(|v| v == ch))
+                        .and_then(|n| accented.chars().nth(n))
+                        .ok_or_else(|| Error::new(at, "unsupported bibliography accent"))?;
+                    out.push(mapped);
+                }
                 _ => {
                     return Err(Error::new(
                         at,
@@ -421,7 +510,9 @@ fn plain_text(value: &str, at: usize) -> Result<String> {
             },
             '~' => out.push(' '),
             c if c.is_whitespace() => out.push(' '),
-            c if c.is_ascii_graphic() || c == '’' => out.push(c),
+            c if c.is_ascii_graphic() || c == '’' || crate::fonts::extended(c).is_some() => {
+                out.push(c)
+            }
             _ => {
                 return Err(Error::new(
                     at,
