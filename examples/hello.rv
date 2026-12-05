@@ -1,0 +1,11 @@
+\documentclass{article}
+
+\begin{document}
+\section*{Hello, Rahul TeX}
+
+This document uses ordinary \LaTeX{} with the \texttt{.rv} extension.
+
+\[
+  E = mc^2
+\]
+\end{document}

@@ -1,0 +1,17 @@
+# macOS and Swift build data
+.DS_Store
+.build/
+build/
+DerivedData/
+xcuserdata/
+
+# TeX compilation intermediates
+*.aux
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.log
+*.out
+*.synctex.gz
+*.toc
