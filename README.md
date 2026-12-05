@@ -16,7 +16,7 @@ The CLI and extension are in planning. Downloadable builds will be available thr
 ## Explore the repository
 
 - [Example document](examples/hello.rv) shows what a Rahul TeX source file looks like.
-- [Design](docs/design.md) describes the CLI, compiler integration, and VS Code preview.
+- [Design](docs/design.md) defines what ships first and what follows, including Overleaf ZIP import, GitHub integration, diagnostics, and platform support.
 - [Test plan](tests/README.md) covers the core workflows.
 - [Release guide](docs/releases.md) describes tag-triggered builds.
 - [Contributing](CONTRIBUTING.md) describes how to propose and submit changes.
