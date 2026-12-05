@@ -2318,3 +2318,16 @@ fn author_year_bibliographies_hang_continuation_lines() {
         .lines()
         .any(|l| l.contains(&format!("1 0 0 1 {indent:.3} "))));
 }
+
+#[test]
+fn short_longtable_captions_center_on_the_table() {
+    let project = Project::new();
+    let doc = r"\documentclass{article}\usepackage[margin=1in]{geometry}\usepackage{longtable}
+\begin{document}\begin{longtable}{p{3in}}\hline Reeds\\\hline
+\caption{Wetlands}\end{longtable}\end{document}";
+    assert!(project.build("reed.rv", doc).status.success());
+    let pdf = project.pdf("reed.pdf");
+    let (left, row) = text_origin(&pdf, "Reeds");
+    let (caption, baseline) = text_origin(&pdf, "Table 1: Wetlands");
+    assert!(caption > left + 40. && baseline < row);
+}

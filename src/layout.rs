@@ -555,6 +555,20 @@ fn wrap(
     Ok(())
 }
 
+fn caption_rows(
+    text: &[Glyph],
+    x: f64,
+    width: f64,
+    rows: &mut Vec<Row>,
+) -> Result<(), &'static str> {
+    if !text.is_empty() && text.iter().map(Glyph::width).sum::<f64>() <= width {
+        rows.push(line(text, x, width, true, false));
+        Ok(())
+    } else {
+        wrap(text, x, width, false, rows)
+    }
+}
+
 // Centered and hanging text uses natural word spaces. Break at the last
 // fitting word, keeping an indivisible word together if it fits on a new line.
 fn ragged_lines(glyphs: &[Glyph], width: f64) -> Vec<&[Glyph]> {
@@ -834,11 +848,8 @@ fn rows_for_aligned(
                     a.directory[*id].kind,
                     contents::Kind::Figures | contents::Kind::Tables
                 );
-                if caption
-                    && !text.is_empty()
-                    && text.iter().map(Glyph::width).sum::<f64>() <= width
-                {
-                    rows.push(line(text, x, width, true, false));
+                if caption {
+                    caption_rows(text, x, width, &mut rows)?;
                 } else {
                     wrap(text, x, width, false, &mut rows)?;
                 }

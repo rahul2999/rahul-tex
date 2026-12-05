@@ -259,8 +259,23 @@ pub(super) fn layout(
             }
             TableRow::Caption(id, text) => {
                 let start = rows.len();
-                wrap(text, x, natural, false, &mut rows)?;
-                if let Some(Row::Ink { marks, .. }) = rows.get_mut(start) {
+                // Longtable captions use a centered four-inch paragraph box.
+                let measure = natural.min(4. * 72.);
+                caption_rows(text, x + (natural - measure) / 2., measure, &mut rows)?;
+                if let Some(Row::Ink {
+                    marks,
+                    height,
+                    baseline: Some(base),
+                    ..
+                }) = rows.get_mut(start)
+                {
+                    let strut = (0.7 * leading + cols.extra) * cols.stretch;
+                    let shift = (strut - *base).max(0.);
+                    *base += shift;
+                    *height += shift;
+                    for mark in marks.iter_mut() {
+                        mark.y += shift;
+                    }
                     marks.push(Positioned {
                         x,
                         y: 0.,
