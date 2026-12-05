@@ -252,6 +252,60 @@ impl Parser<'_> {
         })
     }
 
+    fn rotate_box(&mut self, flow: &mut Flow, style: Style, depth: usize, at: usize) -> Result<()> {
+        let start = self.structure.reference_count();
+        let opts = self.input.options()?;
+        let mut origin = crate::graphics::Origin::BASELINE_LEFT;
+        for opt in opts.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            match opt.split_once('=') {
+                Some((key, val)) if key.trim() == "origin" => {
+                    origin = crate::graphics::Origin::parse(val, at)?
+                }
+                _ => {
+                    return Err(Error::new(
+                        at,
+                        format!("unsupported rotatebox option {opt}"),
+                    ))
+                }
+            }
+        }
+        let angle = self.input.argument()?;
+        let mut inner = Flow::default();
+        self.group(&mut inner, style, depth)?;
+        inner.flush();
+        if let [Block::Image(id, size)] = inner.blocks.as_mut_slice() {
+            if flow.text.iter().any(|g| g.c != ' ') {
+                return Err(Error::new(at, "image needs a separate paragraph"));
+            }
+            size.rotate(&angle, origin, at)?;
+            flow.block(Block::Image(*id, std::mem::take(size)));
+        } else {
+            if inner
+                .blocks
+                .iter()
+                .any(|b| !matches!(b, Block::Text(_) | Block::Table(..)))
+            {
+                return Err(Error::new(
+                    at,
+                    "rotatebox requires inline text, a tabular or a graphic",
+                ));
+            }
+            let degrees = crate::graphics::rotation_angle(&angle, at)?;
+            let glyph = if self.structure.reference_count() == start {
+                let body =
+                    crate::layout::rotated_box(&inner.blocks, &self.article, degrees, origin)
+                        .map_err(|msg| Error::new(at, msg))?;
+                Glyph::formula(body, style)
+            } else {
+                self.structure
+                    .defer_rotation(start, inner.blocks, degrees, origin, at);
+                Glyph::new('\0', style)
+            };
+            flow.text.push(glyph);
+        }
+        Ok(())
+    }
+
     fn table(&mut self, style: Style, depth: usize, at: usize) -> Result<Block> {
         use crate::layout::TableRow;
         let columns: Vec<char> = self
@@ -447,36 +501,7 @@ impl Parser<'_> {
                     flow.block(Block::Rule(height, style.color));
                 }
                 r"\rotatebox" if self.article.graphics => {
-                    if flow.text.iter().any(|g| g.c != ' ') {
-                        return Err(Error::new(t.at, "image needs a separate paragraph"));
-                    }
-                    let opts = self.input.options()?;
-                    let mut origin = crate::graphics::Origin::BASELINE_LEFT;
-                    for opt in opts.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-                        match opt.split_once('=') {
-                            Some((key, val)) if key.trim() == "origin" => {
-                                origin = crate::graphics::Origin::parse(val, t.at)?
-                            }
-                            _ => {
-                                return Err(Error::new(
-                                    t.at,
-                                    format!("unsupported rotatebox option {opt}"),
-                                ))
-                            }
-                        }
-                    }
-                    let angle = self.input.argument()?;
-                    let mut inner = Flow::default();
-                    self.group(&mut inner, style, depth)?;
-                    inner.flush();
-                    if inner.blocks.len() != 1 {
-                        return Err(Error::new(t.at, "rotatebox requires a single PNG graphic"));
-                    }
-                    let Some(Block::Image(id, mut size)) = inner.blocks.pop() else {
-                        return Err(Error::new(t.at, "rotatebox requires a single PNG graphic"));
-                    };
-                    size.rotate(&angle, origin, t.at)?;
-                    flow.block(Block::Image(id, size));
+                    self.rotate_box(flow, style, depth, t.at)?
                 }
                 r"\includegraphics" if self.article.graphics => {
                     if flow.text.iter().any(|g| g.c != ' ') {
@@ -485,26 +510,9 @@ impl Parser<'_> {
                     let size =
                         crate::graphics::Size::parse(&self.input.options()?, style.size, t.at)?;
                     let name = self.input.argument()?;
-                    let mut path = std::path::PathBuf::from(name.trim());
-                    if path.extension().is_none() {
-                        path.set_extension("png");
-                    }
-                    if !path
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
-                    {
-                        return Err(Error::new(t.at, "supported image format is PNG"));
-                    }
-                    if !path.is_absolute() && !self.input.project_has(&path, t.at)? {
-                        for dir in &self.article.graphics_paths {
-                            let candidate = dir.join(&path);
-                            if self.input.project_has(&candidate, t.at)? {
-                                path = candidate;
-                                break;
-                            }
-                        }
-                    }
-                    let file = self.input.project_file(&path, t.at)?;
+                    let file =
+                        self.input
+                            .graphic_file(&name, &self.article.graphics_paths, t.at)?;
                     let image = self.article.images.load(&file, t.at)?;
                     flow.block(Block::Image(image, size));
                 }
@@ -997,7 +1005,7 @@ pub fn parse(input: &mut Input) -> Result<Article> {
             // Resolve references inside the generated list independently of the main document.
             let generated = std::mem::take(&mut p.structure);
             let citations = generated.citation_labels();
-            generated.resolve(&mut items.blocks, None)?;
+            generated.resolve(&mut items.blocks, None, &p.article)?;
             for (key, label) in citations {
                 document.bibliography_item(key, label, at)?;
             }
@@ -1005,7 +1013,7 @@ pub fn parse(input: &mut Input) -> Result<Article> {
             Some(items.blocks)
         }
     };
-    p.structure.resolve(&mut flow.blocks, entries)?;
+    p.structure.resolve(&mut flow.blocks, entries, &p.article)?;
     p.article.blocks = flow.blocks;
     Ok(p.article)
 }

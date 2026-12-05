@@ -1,0 +1,35 @@
+\documentclass[11pt]{article}
+\usepackage[a5paper,margin=18mm]{geometry}
+\usepackage{lmodern,graphicx,booktabs,xcolor}
+\definecolor{harbor}{RGB}{22,83,108}
+\usepackage[colorlinks,urlcolor=harbor]{hyperref}
+\graphicspath{{parts/}}
+\pagestyle{empty}
+\begin{document}
+\section*{Harbor signal card}
+The three lanes of the channel use different colors. The white stripe marks the landward edge.
+\begin{center}
+\includegraphics[width=48mm]{channel-key}
+\end{center}
+\subsection*{Orientation}
+Read the \rotatebox[origin=c]{25}{\href{https://example.org/harbor/inbound}{\textbf{inbound}}} label as you approach the harbor.
+The berth board below is mounted sideways.
+\vspace{10pt}
+\begin{center}
+\rotatebox[origin=c]{90}{\begin{tabular}{lrr}
+\toprule
+Berth & Buoys & Depth \\
+\midrule
+Alder & 4 & 12 \\
+Birch & 7 & 18 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\vspace{10pt}
+The table lists the number of buoys and the depth in metres.
+\subsection*{Field copy}
+The same key appears on the pocket card.
+\begin{center}
+\includegraphics[width=24mm]{channel-key.jpg}
+\end{center}
+\end{document}

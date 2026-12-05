@@ -25,6 +25,8 @@ PAGES = {
     "matrix": [["Coastal methods", "The response matrix", "Station", "Depth", "North", "12", "South", "16", "calibration follows [R2020, R2022].",
                 "References", "[R2022]", "Reading the tide", "(2022). Harbor Press.",
                 "[R2020]", "Station calibration.", "Coastal Methods (2020)."]],
+    "signals": [["Harbor signal card", "landward edge.", "Orientation", "mounted sideways.",
+                 "The table lists", "Field copy", "pocket card."]],
     "plates": [["Station plan", "starting point."], ["Quarter turn", "ninety degrees."],
                ["Oblique view", "back in effect."], ["Side entrance", "upper right."]],
     "packages": [["North pier survey", "Two gauges recorded", "Station", "High", "Low", "Samples",
@@ -135,6 +137,47 @@ def verify_package_output(work, pdf):
             raise ValueError(f"incorrect text color for {label!r}")
 
 
+def verify_signals(work, pdf):
+    words = ElementTree.fromstring(run(["pdftotext", "-bbox", pdf, "-"], work))
+    boxes = [(w.text, tuple(float(w.get(k)) for k in ("xMin", "yMin", "xMax", "yMax")))
+             for w in words.iterfind(".//{*}word")]
+    def box(label):
+        return next(bounds for word, bounds in boxes if word == label)
+
+    berth, buoys, depth = (box(w) for w in ("Berth", "Buoys", "Depth"))
+    alder, birch = box("Alder"), box("Birch")
+    if (max(abs(berth[0] - b[0]) for b in (buoys, depth)) > 0.3
+            or not (depth[3] < buoys[1] and buoys[3] < berth[1])
+            or not (berth[2] < alder[0] and alder[2] < birch[0])
+            or abs(alder[3] - berth[3]) > 0.3):
+        raise ValueError("rotated tabular lost its reading direction or cell alignment")
+
+    urls = run(["pdfinfo", "-url", pdf], work).splitlines()[1:]
+    if len(urls) != 1 or urls[0].split()[-1] != "https://example.org/harbor/inbound":
+        raise ValueError("missing link on rotated label")
+
+    # Poppler may split an angled word into several runs. Reassemble the glyphs
+    # between the two upright words and check that they rise from left to right.
+    after = box("label")
+    before = max((b for word, b in boxes if word == "the" and b[2] < after[0]),
+                 key=lambda b: -abs(b[1] - after[1]))
+    tilted = sorted(((b[0], b[1], word) for word, b in boxes
+                     if b[0] >= before[2] and b[2] <= after[0]
+                     and abs(b[1] - before[1]) < 14))
+    if "".join(w for _, _, w in tilted) != "inbound" or tilted[0][1] - tilted[-1][1] < 8:
+        raise ValueError("angled inline label is missing or misplaced")
+
+    images = [line.split() for line in run(["pdfimages", "-list", pdf], work).splitlines()[2:]]
+    if (len(images) != 2 or any(row[3:5] != ["144", "48"] or row[8] != "jpeg" for row in images)
+            or images[0][10:12] != images[1][10:12]
+            or [row[12:14] for row in images] != [["76", "76"], ["152", "152"]]):
+        raise ValueError("expected one JPEG object placed at two scales")
+    run(["pdfimages", "-j", pdf, "extracted"], work)
+    original = (FIXTURES / "parts" / "channel-key.jpg").read_bytes()
+    if any((work / f"extracted-{i:03}.jpg").read_bytes() != original for i in range(2)):
+        raise ValueError("embedded JPEG differs from the source")
+
+
 def verify_plates(work, pdf):
     xml = ElementTree.fromstring(run(["pdftotext", "-bbox", pdf, "-"], work))
     mm = 72 / 25.4
@@ -216,6 +259,8 @@ def verify(work, case):
             raise ValueError("uncited bibliography entry was printed")
     if case == "matrix":
         verify_matrix(work, pdf)
+    if case == "signals":
+        verify_signals(work, pdf)
     if case == "plates":
         verify_plates(work, pdf)
     if case == "packages":
@@ -241,7 +286,7 @@ def check(engine, case, binary):
         shutil.copyfile(FIXTURES / f"{case}.tex", work / "main.tex")
         if case == "template":
             shutil.copyfile(FIXTURES / "field-notes.sty", work / "field-notes.sty")
-        if case in ("report", "graphics", "research", "matrix", "packages", "plates"):
+        if case in ("report", "graphics", "research", "matrix", "packages", "plates", "signals"):
             shutil.copytree(FIXTURES / "parts", work / "parts")
         if engine == "rahul-tex":
             run([binary, "build", "main.tex"], work)

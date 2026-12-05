@@ -559,6 +559,16 @@ fn document_fixtures_compile_identically_as_tex_and_rv() {
                 "Side entrance",
             ],
         ),
+        (
+            "signals",
+            1,
+            &[
+                "Harbor signal card",
+                "(inbound) Tj",
+                "(Birch) Tj",
+                "/DCTDecode",
+            ],
+        ),
         ("book", 3, &["Chapter 2", "The route began in chapter 1."]),
         (
             "letter",
@@ -1545,7 +1555,10 @@ fn geometry_and_rotation_errors_preserve_the_previous_pdf() {
             r"\includegraphics[origin=z,angle=90]{key}",
             "rotation origin",
         ),
-        (r"\rotatebox{20}{Words}", "single PNG graphic"),
+        (
+            r"\rotatebox{20}{Two\par paragraphs}",
+            "requires inline text",
+        ),
         (
             r"\includegraphics[angle=-90,height=40pt]{key}",
             "totalheight",
@@ -1566,4 +1579,99 @@ fn geometry_and_rotation_errors_preserve_the_previous_pdf() {
         );
         assert_eq!(old, fs::read(p.0.join("survey.pdf")).unwrap());
     }
+}
+
+#[test]
+fn rotated_text_tables_and_links_keep_their_reference_values_and_bounds() {
+    let p = Project::new();
+    let doc = r"\documentclass{article}\usepackage{graphicx,booktabs,hyperref}
+\begin{document}Before \rotatebox{90}{\href{https://example.org/map}{\textbf{Northbound}}} after.
+\par Nested \rotatebox{30}{\rotatebox{-30}{Section \ref{port}}} text.
+\par \rotatebox[origin=c]{-90}{\begin{tabular}{lr}
+\toprule Berth & \rotatebox{90}{Depth}\\\midrule Quay & \ref{port}\\
+Jetty & \cite{pilot}\\\bottomrule\end{tabular}}
+\section{Port}\label{port}
+\(x_{\rotatebox{15}{dock}}\)
+\begin{thebibliography}{1}\bibitem{pilot}Harbor pilot.\end{thebibliography}
+\end{document}";
+    let r = p.build("turns.rv", doc);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let pdf = p.pdf("turns.pdf");
+    assert!(pdf.contains("(Section 1) Tj") && pdf.contains("([1]) Tj"));
+    for label in ["Northbound", "Depth", "Quay", "Jetty", "dock"] {
+        assert!(pdf.contains(&format!("({label}) Tj")));
+    }
+    assert_eq!(pdf.matches("/Subtype /Link").count(), 1);
+    let (_, raw) = pdf.split_once("/Subtype /Link /Rect [").unwrap();
+    let rect: Vec<f64> = raw
+        .split(']')
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .map(|v| v.parse().unwrap())
+        .collect();
+    let before = text_origin(&pdf, "Before ");
+    let after = text_origin(&pdf, " after.");
+    assert!((after.1 - before.1).abs() < 0.01);
+    assert!(
+        rect[0] > before.0 && rect[2] < after.0 + 4.,
+        "{rect:?} between {before:?} and {after:?}"
+    );
+    assert!(rect[3] - rect[1] > 3. * (rect[2] - rect[0]) && (rect[1] - before.1).abs() < 0.1);
+    assert!(!pdf.contains("/Subtype /Image"));
+}
+
+#[test]
+fn rotated_table_is_measured_after_rotation() {
+    let p = Project::new();
+    let mut code = String::from(
+        r"\documentclass{article}\usepackage[margin=160pt]{geometry}\usepackage{graphicx}\begin{document}",
+    );
+    let table = r"\begin{tabular}{lll}Observations from the quay & Observations from the quay & Observations from the quay\\\end{tabular}";
+    code.push_str(&format!(r"\rotatebox{{90}}{{{table}}}\end{{document}}"));
+    let r = p.build("wide.tex", &code);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let good = fs::read(p.0.join("wide.pdf")).unwrap();
+    let r = p.build("wide.tex", &code.replace("{90}", "{0}"));
+    assert!(!r.status.success());
+    assert_eq!(good, fs::read(p.0.join("wide.pdf")).unwrap());
+}
+
+#[test]
+fn jpeg_search_density_color_spaces_and_reuse_preserve_compressed_bytes() {
+    let p = Project::new();
+    fs::create_dir(p.0.join("images")).unwrap();
+    let gray = include_bytes!("fixtures/images/gray.jpeg");
+    let cmyk = include_bytes!("fixtures/images/cmyk.jpg");
+    let rgb = include_bytes!("fixtures/documents/parts/channel-key.jpg");
+    fs::write(p.0.join("images/target.jpeg"), gray).unwrap();
+    fs::write(p.0.join("images/ink.JPG"), cmyk).unwrap();
+    fs::write(p.0.join("images/bands.jpg"), rgb).unwrap();
+    let source = r"\documentclass{article}\usepackage{graphicx}\graphicspath{{images/}}
+\begin{document}\includegraphics{target}\par\includegraphics{target.jpeg}
+\par\includegraphics{ink.JPG}\par\includegraphics[angle=90]{bands.jpg}\end{document}";
+    let r = p.build("density.tex", source);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let pdf = p.pdf("density.pdf");
+    assert_eq!(pdf.matches("/DCTDecode").count(), 3);
+    for space in [
+        "/DeviceGray",
+        "/DeviceRGB",
+        "/DeviceCMYK /Decode [1 0 1 0 1 0 1 0]",
+    ] {
+        assert!(pdf.contains(&format!("/Filter /DCTDecode /ColorSpace {space}")));
+    }
+    assert_eq!(pdf.matches("q 8.000 0 0 8.000").count(), 2);
+    assert!(pdf.contains("0.000 72.000 -24.000 0.000"));
+    let bytes = fs::read(p.0.join("density.pdf")).unwrap();
+    for input in [gray.as_slice(), cmyk.as_slice(), rgb.as_slice()] {
+        assert_eq!(
+            bytes.windows(input.len()).filter(|w| *w == input).count(),
+            1
+        );
+    }
+    fs::write(p.0.join("images/bands.jpg"), &rgb[..rgb.len() / 2]).unwrap();
+    let r = p.build("density.tex", source);
+    assert!(!r.status.success() && String::from_utf8_lossy(&r.stderr).contains("bands.jpg"));
+    assert_eq!(bytes, fs::read(p.0.join("density.pdf")).unwrap());
 }

@@ -32,7 +32,7 @@ impl MathBox {
         }
     }
 
-    fn place(&mut self, other: Self, x: f64, y: f64) {
+    pub(super) fn place(&mut self, other: Self, x: f64, y: f64) {
         self.width = self.width.max(x + other.width);
         self.ascent = self.ascent.max(other.ascent - y);
         self.descent = self.descent.max(other.descent + y);
