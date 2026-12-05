@@ -17,7 +17,7 @@ exports.run = async () => {
   const root = process.env.RAHUL_TEX_HOST_TEST_ROOT;
   const { workspace, window, commands, Uri, languages } = vscode;
   assert.ok(root && workspace.workspaceFolders?.length === 1);
-  assert.equal(await fs.realpath(workspace.workspaceFolders[0].uri.fsPath), await fs.realpath(root));
+  assert.equal(path.relative(await fs.realpath(workspace.workspaceFolders[0].uri.fsPath), await fs.realpath(root)), '');
   assert.ok(workspace.isTrusted);
   const edition = path.join(root, 'edition');
   await fs.mkdir(edition);
@@ -35,7 +35,7 @@ exports.run = async () => {
   await commands.executeCommand('rahulTex.check');
   await assert.rejects(fs.stat(pdf), { code: 'ENOENT' });
   const previewTabs = () => window.tabGroups.all.flatMap(g => g.tabs).filter(t =>
-    t.input instanceof vscode.TabInputCustom && t.input.viewType === 'vscode.pdfPreview' && t.input.uri.fsPath === pdf);
+    t.input instanceof vscode.TabInputCustom && t.input.viewType === 'vscode.pdfPreview' && path.relative(t.input.uri.fsPath, pdf) === '');
   await commands.executeCommand('rahulTex.buildPreview');
   await until(() => previewTabs().length === 1, 'side-by-side PDF editor');
   assert.ok(window.tabGroups.all.length >= 2);

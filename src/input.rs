@@ -162,7 +162,7 @@ impl Input {
             for dir in std::iter::once(Path::new("")).chain(dirs.iter().map(PathBuf::as_path)) {
                 let file = dir.join(candidate);
                 if self.project_has(&file, at)? {
-                    let resolved = self.project_file(&file, at)?;
+                    let resolved = self.resolve_project_file(&file, at)?;
                     if resolved
                         .extension()
                         .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
@@ -200,6 +200,11 @@ impl Input {
         {
             return Err(Error::new(at, "expected a literal relative project path"));
         }
+        self.resolve_project_file(path, at)
+    }
+
+    // Joined graphics directories can contain native separators on Windows.
+    fn resolve_project_file(&self, path: &Path, at: usize) -> Result<PathBuf> {
         let read_error =
             |err: std::io::Error| Error::new(at, format!("input {}: {err}", path.display()));
         let resolved = self

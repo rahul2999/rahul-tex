@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { scan, MAX_CHARS } = require('../lint');
-const { characterOffset, within } = require('../compiler');
+const { characterOffset, within, workspacePath } = require('../compiler');
 
 test('reports UTF-16 ranges in the unsaved source', () => {
   const text = '🌿}\\begin{align}x\\end{equation}';
@@ -42,4 +42,12 @@ test('maps Unicode compiler columns and rejects sibling directories with a commo
 
 test('percent escapes in URL targets do not start comments', () => {
   assert.deepEqual(scan('\\href {https://example.test/a%20b}{caption} \\url{a%20b} % }').issues, []);
+});
+
+test('canonical included-file paths map back to the open workspace', () => {
+  const root = path.resolve('edition');
+  const canonicalRoot = path.resolve('storage', 'edition');
+  const child = path.toNamespacedPath(path.join(canonicalRoot, 'a.tex'));
+  assert.equal(workspacePath({ root, canonicalRoot }, child), path.join(root, 'a.tex'));
+  assert.equal(workspacePath({ root, canonicalRoot }, path.resolve('elsewhere', 'a.tex')), undefined);
 });

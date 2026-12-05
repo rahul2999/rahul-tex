@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { scan, MAX_CHARS } = require('./lint');
-const { within, characterOffset, runCompiler } = require('./compiler');
+const { within, workspacePath, characterOffset, runCompiler } = require('./compiler');
 
 const sourceFile = name => /\.(tex|rv)$/i.test(name);
 const inputFile = name => /\.(tex|rv|sty|cls|bib|bst)$/i.test(name);
@@ -112,14 +112,6 @@ function activate(context) {
       }
     }
     status.hide();
-  }
-
-  function workspacePath(state, file) {
-    if (within(state.root, file)) return file;
-    if (state.canonicalRoot && within(state.canonicalRoot, file)) {
-      return path.join(state.root, path.relative(state.canonicalRoot, file));
-    }
-    return undefined;
   }
 
   async function publish(state, diagnostics, signal) {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added a tag-triggered GitHub Actions workflow that builds and tests the CLI for macOS arm64 and x64, Linux x64, and Windows x64. The draft release includes the CLI archives, the VS Code plugin and SHA-256 checksums.
+- Fixed Windows path handling for graphics search directories and for VS Code diagnostics in included files.
+
 - Added a lightweight desktop VS Code extension for `.tex` and `.rv` with live structural lint, compiler diagnostics on save, main-document selection and side-by-side PDF preview.
 - Added `rahul-tex check` for read-only document validation and `--json` results with source locations and input paths for both checking and building.
 
