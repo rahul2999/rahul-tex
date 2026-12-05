@@ -41,4 +41,6 @@ In the repository's **Settings → Pages**, select **GitHub Actions** as the bui
 
 Target `main` and use a short title that can serve as the squash commit message. Describe what changed, how you verified it, and any remaining limitations. Update the relevant user guide and changelog for user-visible changes. For performance claims, include the input, compiler revision, machine, tool versions and raw samples.
 
+When changing released behavior, include a regression test that uses the document, command or editor setting as an existing user would. Keep that case passing with its original expectations. Cover any new opt-in behavior separately. [Backward compatibility policy](docs/compatibility.md#backward-compatibility)
+
 Maintainers squash-merge reviewed changes after checks pass. GitHub deletes the merged feature branch. AI coding agents should also follow the [repository instructions](AGENTS.md).

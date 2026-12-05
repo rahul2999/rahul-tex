@@ -23,6 +23,7 @@ Before any push, show the user the exact changes or commits, the checks you ran,
 
 ## Project conventions
 
+- Starting with the first published release, preserve released document, CLI and editor behavior in every subsequent version. Keep regression coverage for existing workflows when adding an alternative. Follow the [backward compatibility policy](docs/compatibility.md#backward-compatibility).
 - Keep work specific to Rahul TeX. Do not consult, cite, or link to other projects as references or examples. Describe dependencies when needed to explain how Rahul TeX builds or runs.
 - Build and maintain the compiler in Rahul TeX. Use libraries for focused tasks such as font handling, image decoding, and PDF serialization. Keep the released CLI self-contained. Do not bundle, invoke, or delegate compilation to another complete compiler, typesetter, or TeX distribution. Have the VS Code extension call the Rahul TeX CLI for builds and previews. Follow the design in [docs/design.md](docs/design.md) and reuse existing components before adding dependencies or configuration.
 - Treat `.rv` as plain-text LaTeX. Resolve relative inputs from the source directory and preserve the last successful PDF if compilation fails.

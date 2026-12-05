@@ -52,6 +52,8 @@ Rahul TeX implements a defined subset of LaTeX. The following sources are small 
 
 Local style files can define macros and process options using supported commands. Documents that rely on custom classes, general TeX programming, unrestricted package execution or multilingual shaping can exceed the current implementation. [Supported features, examples and known gaps](docs/compatibility.md)
 
+Starting with the first published release, upgrades must preserve supported documents, CLI scripts and VS Code workflows. [Backward compatibility policy](docs/compatibility.md#backward-compatibility)
+
 ## Project resources
 
 - [Benchmarks](benchmarks/README.md) report end-to-end build times, PDF sizes, tool versions and raw samples.
