@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pinned the Rust toolchain to 1.100.1, raised the minimum supported Rust version to match, and updated the vendored PDF compression library to `miniz_oxide` 0.9.1.
+
 - Reduced PDF size by embedding used Latin Modern glyphs and compressing PDF streams. The CLI and clean source builds continue to work offline.
 
 - Improved justified paragraph wrapping with paragraph-wide break selection and offline US English hyphenation.

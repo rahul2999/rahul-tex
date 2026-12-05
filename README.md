@@ -4,9 +4,10 @@ Rahul TeX is a standalone Rust CLI that compiles a small subset of LaTeX to sele
 
 ## Build and run
 
-From the repository root, with Rust 1.82 or later installed:
+The project pins Rust 1.100.1 in `rust-toolchain.toml`. With rustup installed, run the following from the repository root. Install the pinned toolchain once before building offline.
 
 ```sh
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
 cargo build --release --locked --offline
 ./target/release/rahul-tex build examples/hello.tex
 ./target/release/rahul-tex build examples/hello.rv

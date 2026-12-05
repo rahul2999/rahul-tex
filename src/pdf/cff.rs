@@ -75,7 +75,8 @@ pub(super) fn program(font: &Font, codes: &BTreeSet<u8>, name: &str) -> Vec<u8> 
     let mut out = vec![1, 0, 4, 4];
     index(&mut out, &[name.as_bytes()]);
     let mut top = Vec::new();
-    for coordinate in data[..8].chunks_exact(2) {
+    let (coordinates, _) = data[..8].as_chunks::<2>();
+    for coordinate in coordinates {
         top.push(28); // DICT shortint
         top.extend_from_slice(coordinate);
     }
