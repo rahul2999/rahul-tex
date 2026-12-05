@@ -195,7 +195,7 @@ impl Bibliography {
             let entry = &db.entries[key];
             let number = index + 1;
             structure.bibliography_item(key.into(), number.to_string(), entry.at)?;
-            blocks.push(Block::Item(Some(format!("[{number}]"))));
+            blocks.push(Block::Item(Some(format!("[{number}]")), style.color));
             blocks.push(Block::Text(entry.format(style)?));
         }
         Ok(Some(Formatted::Native(blocks)))

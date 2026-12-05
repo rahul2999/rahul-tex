@@ -43,7 +43,8 @@ impl MathBox {
         }));
     }
 
-    pub fn fraction(top: Self, bottom: Self, em: f64) -> Self {
+    pub fn fraction(top: Self, bottom: Self, style: Style) -> Self {
+        let em = style.size;
         let width = top.width.max(bottom.width) + 0.24 * em;
         let axis = -0.25 * em;
         let thickness = 0.045 * em;
@@ -62,7 +63,11 @@ impl MathBox {
         result.marks.push(Positioned {
             x: 0.,
             y: axis,
-            mark: Mark::Rule { width, thickness },
+            mark: Mark::Rule {
+                color: style.color,
+                width,
+                thickness,
+            },
         });
         result
     }
@@ -83,6 +88,7 @@ impl MathBox {
                     x: 0.,
                     y: top + 0.91 * size,
                     mark: Mark::Radical {
+                        color: style.color,
                         size,
                         width: hook_width,
                     },
@@ -91,6 +97,7 @@ impl MathBox {
                     x: bar_start,
                     y: top,
                     mark: Mark::Rule {
+                        color: style.color,
                         width: width - bar_start,
                         thickness,
                     },
@@ -108,7 +115,8 @@ impl MathBox {
         indexed
     }
 
-    pub fn fenced(self, left: &str, right: &str, em: f64) -> Self {
+    pub fn fenced(self, left: &str, right: &str, style: Style) -> Self {
+        let em = style.size;
         let height = (self.ascent + self.descent + 0.2 * em).max(em);
         let scale_y = height / 0.86;
         let scale_x = (0.85 * em + 0.08 * height).min(1.8 * em);
@@ -135,6 +143,7 @@ impl MathBox {
                     x: x + i as f64 * advance * scale_x,
                     y: top + 0.68 * scale_y,
                     mark: Mark::Delimiter {
+                        color: style.color,
                         ch,
                         scale_x,
                         scale_y,

@@ -24,6 +24,10 @@ PAGES = {
     "matrix": [["Coastal methods", "The response matrix", "Station", "Depth", "North", "12", "South", "16", "calibration follows [R2020, R2022].",
                 "References", "[R2022]", "Reading the tide", "(2022). Harbor Press.",
                 "[R2020]", "Station calibration.", "Coastal Methods (2020)."]],
+    "packages": [["North pier survey", "Two gauges recorded", "Station", "High", "Low", "Samples",
+                  "North", "8", "2", "12", "South", "7", "3", "10", "full rank.",
+                  "rank(M) = dim(V)", "for both stations", "Signal key", "Archive:",
+                  "https://example.org/field_log?site=A%20B#north", "Local identifier: north_pier_sample_12."]],
     "report": [["Chapter 1", "Water levels", "See section 1.1."],
                ["1.1 Results", "The reading at West pier was stable."]],
     "book": [["Chapter 1", "First crossing", "The ferry sailed."], [],
@@ -102,6 +106,32 @@ def verify_matrix(work, pdf):
             raise ValueError(f"root degree {degree} must be above and left of {operand}")
 
 
+def verify_package_output(work, pdf):
+    info = run(["pdfinfo", pdf], work)
+    size = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+) pts", info, re.M)
+    if not size or any(abs(float(v) - expected) > 0.1
+                       for v, expected in zip(size.groups(), (595.276, 419.528))):
+        raise ValueError("expected landscape A5 paper")
+    if not re.search(r"^Title:\s+North pier survey$", info, re.M):
+        raise ValueError("missing document title")
+    uri = "https://example.org/field_log?site=A%20B#north"
+    urls = run(["pdfinfo", "-url", pdf], work).splitlines()[1:]
+    if len(urls) != 1 or urls[0].split()[-1] != uri:
+        raise ValueError("expected exactly one annotation with the full archive URL")
+    images = run(["pdfimages", "-list", pdf], work).splitlines()
+    if not any(row[2:5] == ["image", "12", "8"] and row[12:14] == ["32", "32"]
+               for row in map(str.split, images)):
+        raise ValueError("expected a proportionally scaled 12 by 8 PNG at 32 ppi")
+
+    page = ElementTree.fromstring(run(["pdftohtml", "-xml", "-i", "-stdout", pdf], work)).find("page")
+    palette = {el.get("id"): bytes.fromhex(el.get("color")[1:]) for el in page.findall("fontspec")}
+    expected = {"North pier survey": (20, 86, 120), "Signal key": (15, 65, 90)}
+    for label, rgb in expected.items():
+        matches = [node for node in page.findall("text") if "".join(node.itertext()).strip() == label]
+        if len(matches) != 1 or max(abs(a-b) for a, b in zip(palette[matches[0].get("font")], rgb)) > 2:
+            raise ValueError(f"incorrect text color for {label!r}")
+
+
 def verify(work, case):
     pdf = "main.pdf"
     raw = run(["pdftotext", "-layout", pdf, "-"], work)
@@ -120,6 +150,8 @@ def verify(work, case):
             raise ValueError("uncited bibliography entry was printed")
     if case == "matrix":
         verify_matrix(work, pdf)
+    if case == "packages":
+        verify_package_output(work, pdf)
     if case == "slides":
         info = run(["pdfinfo", pdf], work)
         size = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+) pts", info, re.M)
@@ -141,7 +173,7 @@ def check(engine, case, binary):
         shutil.copyfile(FIXTURES / f"{case}.tex", work / "main.tex")
         if case == "template":
             shutil.copyfile(FIXTURES / "field-notes.sty", work / "field-notes.sty")
-        if case in ("report", "graphics", "research", "matrix"):
+        if case in ("report", "graphics", "research", "matrix", "packages"):
             shutil.copytree(FIXTURES / "parts", work / "parts")
         if engine == "rahul-tex":
             run([binary, "build", "main.tex"], work)

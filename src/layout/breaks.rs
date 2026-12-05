@@ -7,6 +7,7 @@ use crate::hyphenation;
 enum Kind {
     Space,
     VisibleHyphen,
+    UrlPunctuation,
     DictionaryHyphen,
     End,
 }
@@ -51,6 +52,17 @@ fn opportunities(text: &[Glyph], dictionary: bool) -> Vec<Break> {
                     kind: Kind::Space,
                 });
             }
+        } else if g.url_text
+            && "/.?&#=_".contains(g.c)
+            && i < text.len()
+            && text[i].url_text
+            && text[i].c != '/'
+        {
+            breaks.push(Break {
+                end: i,
+                next: i,
+                kind: Kind::UrlPunctuation,
+            });
         } else if g.c == '-' && !g.in_math && i < text.len() && text[i].c != ' ' {
             breaks.push(Break {
                 end: i,

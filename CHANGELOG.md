@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added native support for scoped colors and mixes, literal and clickable URLs, preamble page geometry, PNG search paths and proportional scaling, trimmed `booktabs` column rules, and named math operators and text in equations.
+
 - Added matrices, indexed roots, local BibTeX style execution, package option and dependency handling, and full-width `booktabs` rules.
 
 - Added aligned and numbered equations, `\eqref`, stacked fractions and square roots. Numeric citations can now use local `.bib` databases with built-in `plain` and `unsrt` styles.

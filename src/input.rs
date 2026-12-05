@@ -293,8 +293,10 @@ impl Input {
         let mut tokens: Vec<Token> = Vec::new();
         let mut chars = source.char_indices().peekable();
         let mut newlines = 0;
+        let mut url_argument = false;
+        let mut url_depth = 0usize;
         while let Some((at, c)) = chars.next() {
-            if c == '%' {
+            if c == '%' && url_depth == 0 {
                 for (_, ch) in chars.by_ref() {
                     if ch == '\n' {
                         break;
@@ -328,6 +330,20 @@ impl Input {
                 }
             }
             let end = chars.peek().map_or(source.len(), |(i, _)| *i);
+            let token = &source[at..end];
+            if url_depth > 0 {
+                match token {
+                    "{" => url_depth += 1,
+                    "}" => url_depth -= 1,
+                    _ => (),
+                }
+            } else {
+                if url_argument && token == "{" {
+                    url_depth = 1;
+                }
+                // Percent is literal inside a braced URL or the target of href.
+                url_argument = matches!(token, r"\url" | r"\nolinkurl" | r"\href");
+            }
             tokens.push(Token {
                 length: end - at,
                 at: base + at,
@@ -348,6 +364,14 @@ impl Input {
     }
     pub fn peek(&self) -> &str {
         self.stack.last().map_or("", |&t| self.text(t))
+    }
+    pub fn next_nonspace(&self) -> &str {
+        self.stack
+            .iter()
+            .rev()
+            .map(|&t| self.text(t))
+            .find(|s| !matches!(*s, " " | "\n\n"))
+            .unwrap_or("")
     }
     pub fn position(&self) -> usize {
         self.stack.last().map_or(self.eof, |t| t.at)
@@ -423,6 +447,17 @@ impl Input {
         }
         Ok(tokens)
     }
+    pub fn link_target(&mut self) -> Result<String> {
+        Ok(self
+            .group()?
+            .into_iter()
+            .map(|t| match self.text(t) {
+                s @ (r"\%" | r"\#" | r"\&" | r"\_" | r"\$" | r"\{" | r"\}") => &s[1..],
+                s => s,
+            })
+            .collect())
+    }
+
     pub fn argument(&mut self) -> Result<String> {
         Ok(self.group()?.into_iter().map(|t| self.text(t)).collect())
     }

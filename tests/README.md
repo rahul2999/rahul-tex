@@ -4,7 +4,7 @@ Run `cargo test --locked --offline` for the implemented compiler subset. The tab
 
 Run `python3 -m unittest discover -s benchmarks` to test benchmark output validation. The [benchmark guide](../benchmarks/README.md) includes the full multi-compiler run.
 
-The [document fixtures](fixtures/documents) exercise twelve supported workflows through the real CLI for both extensions. Integration tests also check nested file diagnostics, previous-PDF preservation, table alignment, math script position, fraction and radical geometry, equation numbering, multi-file citation ordering, matrix and indexed-root placement, package option order, custom bibliography labels and style execution limits, bibliography errors, and reuse of transparent images. The [comparison runner](../benchmarks/documents.py) checks the same sources with external reference engines when installed.
+The [document fixtures](fixtures/documents) exercise thirteen supported workflows through the real CLI for both extensions. Integration tests also check nested file diagnostics, previous-PDF preservation, table alignment, math script position, fraction and radical geometry, equation numbering, multi-file citation ordering, matrix and indexed-root placement, package option order, custom bibliography labels and style execution limits, bibliography errors, reuse of transparent images, URL wrapping and annotations, scoped colors, trimmed table rules, named math operators and PNG bounding boxes. The [comparison runner](../benchmarks/documents.py) checks the same sources with external reference engines when installed.
 
 ## First-release CLI
 

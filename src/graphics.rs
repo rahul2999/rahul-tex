@@ -92,56 +92,80 @@ impl Images {
     }
 }
 
-pub enum Size {
-    Natural,
-    Width(f64),
-    Height(f64),
+#[derive(Clone, Copy)]
+enum Extent {
+    Points(f64),
     LineFraction(f64),
+}
+impl Extent {
+    fn parse(s: &str, em: f64, at: usize) -> Result<Self> {
+        let val = s.trim();
+        if let Some(prefix) = val
+            .strip_suffix(r"\linewidth")
+            .or_else(|| val.strip_suffix(r"\textwidth"))
+        {
+            let fraction = if prefix.trim().is_empty() {
+                Some(1.)
+            } else {
+                prefix.trim().parse::<f64>().ok()
+            };
+            return fraction
+                .filter(|n| n.is_finite() && *n > 0.)
+                .map(Self::LineFraction)
+                .ok_or_else(|| Error::new(at, "invalid image width fraction"));
+        }
+        let v = dimension(val, em, at)?;
+        if v <= 0. {
+            return Err(Error::new(at, "image dimensions must be positive"));
+        }
+        Ok(Self::Points(v))
+    }
+    fn points(self, line: f64) -> f64 {
+        match self {
+            Self::Points(n) => n,
+            Self::LineFraction(n) => n * line,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Size {
+    width: Option<Extent>,
+    height: Option<Extent>,
+    keep_aspect: bool,
 }
 impl Size {
     pub fn parse(options: &str, em: f64, at: usize) -> Result<Self> {
-        if options.is_empty() {
-            return Ok(Self::Natural);
-        }
-        let Some((key, value)) = options.split_once('=') else {
-            return Err(Error::new(at, "expected image width or height"));
-        };
-        let value = value.trim();
-        if key.trim() == "width" {
-            if let Some(prefix) = value
-                .strip_suffix(r"\linewidth")
-                .or_else(|| value.strip_suffix(r"\textwidth"))
-            {
-                let fraction = if prefix.trim().is_empty() {
-                    Some(1.)
-                } else {
-                    prefix.trim().parse::<f64>().ok()
-                };
-                return fraction
-                    .filter(|f| f.is_finite() && *f > 0.)
-                    .map(Self::LineFraction)
-                    .ok_or_else(|| Error::new(at, "invalid image width fraction"));
+        let mut size = Self::default();
+        for opt in options.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let (key, val) = opt.split_once('=').unwrap_or((opt, "true"));
+            match key.trim() {
+                "width" => size.width = Some(Extent::parse(val, em, at)?),
+                "height" => size.height = Some(Extent::parse(val, em, at)?),
+                "keepaspectratio" => {
+                    size.keep_aspect = val
+                        .trim()
+                        .parse()
+                        .map_err(|_| Error::new(at, "invalid keepaspectratio value"))?
+                }
+                other => return Err(Error::new(at, format!("unsupported image option {other}"))),
             }
         }
-        let n = dimension(value, em, at)?;
-        if n <= 0. {
-            return Err(Error::new(at, "image dimensions must be positive"));
-        }
-        match key.trim() {
-            "width" => Ok(Self::Width(n)),
-            "height" => Ok(Self::Height(n)),
-            _ => Err(Error::new(at, "expected image width or height")),
-        }
+        Ok(size)
     }
     pub fn dimensions(&self, image: &Image, line: f64) -> (f64, f64) {
         let (w, h) = image.natural;
-        let factor = match self {
-            Self::Natural => 1.,
-            Self::Width(n) => n / w,
-            Self::Height(n) => n / h,
-            Self::LineFraction(n) => n * line / w,
+        let scale = match (
+            self.width.map(|v| v.points(line)),
+            self.height.map(|v| v.points(line)),
+        ) {
+            (Some(x), Some(y)) if !self.keep_aspect => return (x, y),
+            (Some(x), Some(y)) => (x / w).min(y / h),
+            (Some(x), None) => x / w,
+            (None, Some(y)) => y / h,
+            (None, None) => 1.,
         };
-        (w * factor, h * factor)
+        (scale * w, scale * h)
     }
 }
 
