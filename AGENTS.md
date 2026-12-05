@@ -1,0 +1,29 @@
+# Rahul TeX agent instructions
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md), the [first-release design](docs/design.md), and the [test plan](tests/README.md) before changing the app. Follow any more specific instructions in the directory you edit.
+
+## Branches and pull requests
+
+1. Check the working tree and fetch `origin/main`. Create a fresh branch from that tip, with a short name that describes the work, such as `fix/pdf-preview`. Preserve existing user changes.
+2. Keep the change focused. Inspect the diff, run the relevant checks, then push the branch and open a pull request against `main`. Explain what changed and list the checks you ran.
+3. Write a short PR title that describes the change, such as “Keep the last PDF after a failed build.” GitHub uses that title for the squash commit. Resolve review conversations and wait for required checks to pass before merging.
+4. Squash-merge through GitHub when the work is ready and the user has authorized the merge. GitHub deletes the remote feature branch after the merge. Verify its removal, fetch with pruning, and return the local checkout to the latest `main` when it is safe to switch. Use a fresh branch for follow-up work.
+5. Use pull requests for changes to `main`. Get explicit approval before rewriting shared history or changing branch protections.
+
+## Tests and verification
+
+- Add or update automated tests for behavior changes wherever practical. For a bug fix, cover the original failure with a regression test.
+- Run focused checks while working and the relevant build, formatting, and test commands before merging. Use the repository's existing tools and fixtures where possible.
+- For changes to file handling or compilation, cover both `.tex` and `.rv` as applicable. Use small fixtures and verify the actual output or error. Keep routine tests independent of package downloads when practical.
+- For changes that are hard to automate, record the manual steps and what you observed. For documentation changes, check formatting, links, and any commands or examples you edit. State which checks you could not run and why.
+
+## Project conventions
+
+- Keep the editor local, lightweight, and document-based. Follow the macOS design in [docs/design.md](docs/design.md) and reuse existing components before adding dependencies or configuration.
+- Treat `.rv` as plain-text LaTeX. Keep existing file extensions on a regular save, resolve relative inputs from the source directory, and preserve the last successful PDF if compilation fails.
+- Keep shell escape disabled. Treat documents and compiler output as untrusted input, and follow [SECURITY.md](SECURITY.md) for private vulnerability reports.
+- Update user-facing documentation and the [changelog](CHANGELOG.md) when behavior changes. Keep generated build output, local settings, and credentials out of Git.
+
+## Releases
+
+Create a release only when requested. Tag a verified commit on `main` with a version such as `v0.1.0`. When release automation is available, verify the draft and its downloads before publication. Use a new version if a published release needs a correction.
