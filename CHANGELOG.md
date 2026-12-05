@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed a Windows stack overflow when reporting excessively nested LaTeX input.
+
 - Updated source installation and VSIX packaging instructions. Release tooling now pins the patched minimatch dependency used to package the extension.
 - Added a three-page table workload to the compiler benchmarks and recorded fresh build times and PDF sizes.
 

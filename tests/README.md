@@ -1,6 +1,6 @@
 # Test plan
 
-Run `cargo test --locked --offline` for the implemented compiler subset. The tables below include planned first-release coverage.
+Run `cargo test --locked --offline` for the implemented compiler subset. Pull requests and pushes to main run this suite on Linux, macOS and Windows. Linux also runs formatting, Clippy and the editor, benchmark and release-tool checks.
 
 Run `python3 -m unittest discover -s benchmarks` to test benchmark output validation. The [benchmark guide](../benchmarks/README.md) includes the full multi-compiler run.
 
