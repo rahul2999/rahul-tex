@@ -15,3 +15,7 @@ xcuserdata/
 *.out
 *.synctex.gz
 *.toc
+
+# Rust and locally compiled examples
+/target/
+/examples/*.pdf

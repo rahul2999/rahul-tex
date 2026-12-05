@@ -1,5 +1,7 @@
 # Test plan
 
+Run `cargo test --locked --offline` for the implemented compiler subset. The tables below include planned first-release coverage.
+
 ## First-release CLI
 
 | Scenario | Expected result |

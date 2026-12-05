@@ -1,17 +1,27 @@
 # Rahul TeX
 
-Rahul TeX is a planned standalone Rust CLI with its own compiler for LaTeX-to-PDF builds. Use it directly in a terminal or through a VS Code extension that builds and previews the PDF beside your source.
+Rahul TeX is a standalone Rust CLI that compiles a small subset of LaTeX to selectable-text PDFs. Both `.tex` and `.rv` use the same compiler. It runs offline and has no external TeX engine or package dependencies.
 
-## Planned usage
+## Build and run
+
+From the repository root, with a current stable Rust toolchain installed:
 
 ```sh
-rahul-tex build report.tex
-rahul-tex build notes.rv
+cargo build --release --locked --offline
+./target/release/rahul-tex build examples/hello.tex
+./target/release/rahul-tex build examples/hello.rv
 ```
 
-A `.rv` file contains ordinary LaTeX, just like a `.tex` file. Both use the compiler built into Rahul TeX, with no separate TeX installation. The first release will support a documented subset of LaTeX. By default, the CLI writes the PDF beside the source with the same base name, such as `notes.pdf`. In VS Code, **Rahul TeX: Build and Preview** will run the same CLI and show the generated PDF.
+Each command writes `examples/hello.pdf`. Pass another source path to write a PDF beside that file. Build errors go to standard error and return a nonzero exit code. A failed build preserves the previous PDF.
 
-The CLI and extension are in planning. Downloadable builds will be available through [GitHub Releases](https://github.com/rahul2999/rahul-tex/releases).
+## Supported LaTeX
+
+- An `article` document with `\begin{document}` and `\end{document}`.
+- Printable ASCII text, blank-line paragraphs, `%` comments, and unnumbered `\section*{...}` headings.
+- `\texttt{...}` for monospace text, `\LaTeX{}` for the word “LaTeX”, and escaped `%`, `$`, `#`, `&`, `_`, and braces.
+- Display math inside `\[` and `\]` with letters, digits, decimal points, parentheses, basic arithmetic symbols, and alphanumeric superscripts such as `c^2` and `x^{12}`.
+
+Text wraps and paginates on US Letter pages using standard PDF fonts. Packages, custom macros, Unicode typesetting, and the VS Code extension are future work. Run `cargo test --locked --offline` for the CLI regression tests.
 
 ## Explore the repository
 
