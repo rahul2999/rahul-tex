@@ -15,7 +15,7 @@ async function run() {
     const args = ['--user-data-dir=' + path.join(directory, 'profile'), '--extensions-dir=' + path.join(directory, 'extensions'),
       '--extensionDevelopmentPath=' + path.resolve(extension), '--extensionTestsPath=' + path.join(__dirname, 'host.cjs'),
       '--disable-workspace-trust', '--disable-updates', '--skip-welcome', '--skip-release-notes', workspace];
-    const env = { ...process.env, RAHUL_TEX_HOST_TEST_ROOT: workspace, RAHUL_TEX_HOST_TEST_CLI: path.resolve(cli) };
+    const env = { ...process.env, RAHUL_TEX_HOST_TEST_ROOT: workspace, RAHUL_TEX_HOST_TEST_NODE: process.execPath, RAHUL_TEX_HOST_TEST_CLI: path.resolve(cli) };
     delete env.ELECTRON_RUN_AS_NODE;
     await new Promise((resolve, reject) => {
       const proc = spawn(code, args, { env, stdio: 'inherit' });

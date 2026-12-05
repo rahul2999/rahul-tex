@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { scan, MAX_CHARS } = require('./lint');
-const { within, workspacePath, characterOffset, runCompiler } = require('./compiler');
+const { within, workspacePath, characterOffset, runCompiler, CliSetupError } = require('./compiler');
 
 const sourceFile = name => /\.(tex|rv)$/i.test(name);
 const inputFile = name => /\.(tex|rv|sty|cls|bib|bst)$/i.test(name);
@@ -16,9 +16,9 @@ function activate(context) {
   const { workspace, window, languages, commands, Uri } = vscode;
   const add = disposable => context.subscriptions.push(disposable);
   const live = languages.createDiagnosticCollection('Rahul TeX syntax');
-  const log = window.createOutputChannel('Rahul TeX');
+  const log = window.createOutputChannel('Rahul TeX', { log: true });
   const status = window.createStatusBarItem(vscode.StatusBarAlignment.Right, 10);
-  status.command = 'rahulTex.buildPreview';
+  status.name = 'Rahul TeX compilation';
   const projects = new Map();
   const timers = new Map();
   add(live);
@@ -96,25 +96,41 @@ function activate(context) {
     return projects.get(main);
   }
 
+  let cancelTarget;
   function updateStatus() {
     const tab = window.tabGroups.activeTabGroup.activeTab;
     const file = window.activeTextEditor?.document.uri ?? tab?.input?.uri;
-    if (file?.scheme === 'file') {
-      const states = [...projects.values()].filter(state => state.preview && state.stale &&
-        (state.preview.fsPath === file.fsPath || state.inputs.has(file.fsPath)));
-      if (states.length === 1) {
-        const state = states[0];
-        status.text = '$(history) PDF out of date';
-        status.tooltip = 'Rebuild the PDF for ' + state.main;
-        status.command = { command: 'rahulTex.buildPreview', title: 'Build and Preview', arguments: [Uri.file(state.main)] };
-        status.show();
-        return;
-      }
+    const related = file?.scheme === 'file' ? [...projects.values()].filter(state =>
+      state.preview?.fsPath === file.fsPath || state.inputs.has(file.fsPath)) : [];
+    const running = related.filter(state => state.job?.manual);
+    const target = running.length === 1 ? running[0].main : undefined;
+    if (cancelTarget !== target) {
+      cancelTarget = target;
+      commands.executeCommand('setContext', 'rahulTex.canCancel', Boolean(target));
+    }
+    if (target) {
+      status.text = running[0].job.kind === 'build' ? '$(sync~spin) Building PDF' : '$(sync~spin) Checking TeX';
+      status.tooltip = 'Cancel compilation of ' + target;
+      status.command = { command: 'rahulTex.cancelCompilation', title: 'Cancel Compilation', arguments: [target] };
+      status.show();
+      return;
+    }
+    const stale = related.filter(state => state.preview && state.stale);
+    if (stale.length === 1) {
+      status.text = '$(history) PDF out of date';
+      status.tooltip = 'Rebuild the PDF for ' + stale[0].main;
+      status.command = { command: 'rahulTex.buildPreview', title: 'Build and Preview', arguments: [Uri.file(stale[0].main)] };
+      status.show();
+      return;
     }
     status.hide();
   }
 
-  async function publish(state, diagnostics, signal) {
+  function hasUnsavedInputs(state) {
+    return workspace.textDocuments.some(doc => doc.isDirty && state.inputs.has(doc.fileName));
+  }
+
+  async function publish(state, diagnostics, signal, revision) {
     const groups = new Map();
     for (const entry of diagnostics) {
       const origin = workspacePath(state, entry.file);
@@ -137,7 +153,8 @@ function activate(context) {
       if (!groups.has(target)) groups.set(target, [uri, []]);
       groups.get(target)[1].push(diagnostic);
     }
-    if (signal.aborted) return;
+    // A save build reads disk even if the user has already started typing again.
+    if (signal.aborted || state.revision !== revision || hasUnsavedInputs(state)) return;
     state.diagnostics.clear();
     state.diagnostics.set([...groups.values()]);
   }
@@ -164,63 +181,127 @@ function activate(context) {
     state.preview = uri;
   }
 
-  async function compile(doc, kind, manual) {
+  function saveAction(state) {
+    const options = config(Uri.file(state.main));
+    if (state.preview && options.get('rebuildPreviewOnSave')) return 'build';
+    if (options.get('checkOnSave')) return 'check';
+  }
+
+  function scheduleSave(state) {
+    clearTimeout(state.saveTimer);
+    state.pendingSave = true;
+    if (state.commandPending || state.job) return;
+    state.saveTimer = setTimeout(() => {
+      state.pendingSave = false;
+      const kind = saveAction(state);
+      if (kind && workspace.isTrusted) startCompiler(state, kind, false);
+    }, debounceMs);
+  }
+
+  async function saved(doc) {
+    if (!workspace.isTrusted || doc.uri.scheme !== 'file' || !inputFile(doc.fileName)) return;
+    const targets = new Set();
+    for (const state of projects.values()) {
+      if (state.inputs.has(doc.fileName) && state.preview && config(Uri.file(state.main)).get('rebuildPreviewOnSave')) {
+        targets.add(state);
+      }
+    }
+    if (config(doc.uri).get('checkOnSave') || config(doc.uri).get('rebuildPreviewOnSave')) {
+      const main = await findMain(doc, false);
+      if (main) {
+        const state = projects.get(main);
+        if (config(Uri.file(main)).get('checkOnSave') || state?.commandPending) targets.add(state ?? project(main, doc.uri));
+      }
+    }
+    for (const state of targets) scheduleSave(state);
+  }
+
+  async function compile(doc, kind) {
     if (!workspace.isTrusted) {
-      if (manual) window.showWarningMessage('Trust the workspace to run the Rahul TeX compiler.');
+      window.showWarningMessage('Trust the workspace to run the Rahul TeX compiler.');
       return;
     }
-    const main = await findMain(doc, manual);
+    const main = await findMain(doc, true);
     if (!main) return;
     const state = project(main, doc.uri);
-    if (state.manual) {
-      if (!manual) state.pendingSave = doc;
-      else window.setStatusBarMessage('Rahul TeX is already compiling this document', 2000);
+    if (state.commandPending) {
+      window.setStatusBarMessage('Rahul TeX is already compiling this document', 2000);
       return;
     }
-    state.controller?.abort();
-    const controller = new AbortController();
-    state.controller = controller;
-    state.manual = manual;
+    state.commandPending = true;
+    clearTimeout(state.saveTimer);
     try {
-      if (manual && !await saveInputs(doc, state)) return;
-      state.pendingSave = undefined; // Saves completed above are included in this invocation.
+      // Finish any background write before starting another build for the same PDF.
+      if (state.job?.kind === 'check') state.job.controller.abort();
+      await state.job?.done;
+      if (projects.get(main) !== state || !await saveInputs(doc, state)) return;
+      if (projects.get(main) !== state) return;
+      state.pendingSave = false;
+      await startCompiler(state, kind, true);
+    } finally {
+      state.commandPending = false;
+      if (projects.get(main) === state && state.pendingSave) scheduleSave(state);
+      releaseClosedProjects();
+    }
+  }
+
+  function startCompiler(state, kind, manual) {
+    const job = { kind, manual, controller: new AbortController() };
+    state.job = job;
+    updateStatus();
+    job.done = run(state, kind, manual, job.controller.signal).finally(() => {
+      state.job = undefined;
+      if (projects.get(state.main) === state && state.pendingSave && !state.commandPending) scheduleSave(state);
+      updateStatus();
+    });
+    return job.done;
+  }
+
+  async function run(state, kind, manual, signal) {
+    const { main } = state;
+    const revision = state.revision;
+    try {
       state.canonicalRoot ??= await fs.realpath(state.root);
-      const revision = state.revision;
-      const result = await runCompiler(kind, main, state.root, config(doc.uri).get('executablePath'), controller.signal);
-      if (controller.signal.aborted) return;
+      const result = await runCompiler(kind, main, state.root, config(Uri.file(main)).get('executablePath'), signal);
+      if (signal.aborted) return;
       const inputs = result.inputs.map(file => workspacePath(state, file)).filter(Boolean);
       if (result.ok) state.inputs = new Set([main, ...inputs]);
       else for (const file of inputs) state.inputs.add(file);
-      if (result.log) log.appendLine(result.log);
-      if (state.revision === revision) await publish(state, result.diagnostics, controller.signal);
-      if (controller.signal.aborted) return;
+      if (result.log) log.warn(result.log);
+      if (!result.ok) {
+        for (const entry of result.diagnostics) log.error('[' + kind + '] ' + entry.file + ': ' + entry.message);
+      } else if (manual) {
+        log.info(kind === 'build' ? 'Wrote ' + result.pdf : 'Checked ' + main);
+      }
+      await publish(state, result.diagnostics, signal, revision);
+      if (signal.aborted) return;
       if (result.ok && kind === 'build') {
-        await openPreview(state, result.pdf);
-        state.stale = state.revision !== revision || workspace.textDocuments.some(d => d.isDirty && state.inputs.has(d.fileName));
+        // The built-in PDF viewer watches the file. Only a manual build opens a tab.
+        if (manual) await openPreview(state, result.pdf);
+        state.stale = state.revision !== revision || hasUnsavedInputs(state);
       } else if (!result.ok) {
         state.stale = true;
-        if (manual) window.showWarningMessage('Rahul TeX found an error. See Problems.' + (state.preview ? ' The preview shows the last successful build.' : ''));
+        if (manual) {
+          const message = 'Rahul TeX found an error.' + (state.preview ? ' The preview shows the last successful build.' : '');
+          window.showWarningMessage(message, 'Show Problems').then(choice => {
+            if (choice) commands.executeCommand('workbench.actions.view.problems');
+          });
+        }
       } else if (manual) {
         window.setStatusBarMessage('$(check) Rahul TeX check passed', 2500);
       }
     } catch (error) {
-      if (!controller.signal.aborted) {
-        state.stale = true;
-        await publish(state, [{ file: main, category: 'cli', message: error.message }], controller.signal);
-        log.appendLine(error.message);
-        if (manual) window.showErrorMessage(error.message);
+      if (signal.aborted) return;
+      state.stale = true;
+      await publish(state, [{ file: main, category: 'cli', message: error.message }], signal, revision);
+      log.error('[' + kind + '] ' + main + '\n' + error.message);
+      if (manual) {
+        const actions = error instanceof CliSetupError ? ['Configure CLI', 'Show Output'] : ['Show Output'];
+        window.showErrorMessage(error.message, ...actions).then(choice => {
+          if (choice === 'Configure CLI') commands.executeCommand('workbench.action.openSettings', 'rahulTex.executablePath');
+          if (choice === 'Show Output') log.show(true);
+        });
       }
-    } finally {
-      if (state.controller === controller) {
-        state.controller = undefined;
-        state.manual = false;
-        const pending = state.pendingSave;
-        state.pendingSave = undefined;
-        if (pending && !pending.isClosed && !controller.signal.aborted) {
-          compile(pending, 'check', false).catch(e => log.appendLine(e.message));
-        }
-      }
-      updateStatus();
     }
   }
 
@@ -240,8 +321,16 @@ function activate(context) {
       } catch (error) { window.showErrorMessage(error.message); }
     }));
   }
-  command('buildPreview', doc => compile(doc, 'build', true));
-  command('check', doc => compile(doc, 'check', true));
+  command('buildPreview', doc => compile(doc, 'build'));
+  command('check', doc => compile(doc, 'check'));
+  add(commands.registerCommand('rahulTex.showOutput', () => log.show(true)));
+  add(commands.registerCommand('rahulTex.cancelCompilation', (main = cancelTarget) => {
+    const state = projects.get(main);
+    if (state?.job?.manual) {
+      state.job.controller.abort();
+      window.setStatusBarMessage('Rahul TeX compilation canceled', 2500);
+    }
+  }));
   command('selectMain', doc => selectMain(doc.uri));
 
   add(workspace.onDidOpenTextDocument(liveLint));
@@ -254,22 +343,21 @@ function activate(context) {
       state.revision++;
       state.stale = true;
       state.diagnostics.delete(doc.uri);
-      if (!state.manual) state.controller?.abort();
+      if (!state.commandPending && state.job?.kind === 'check') state.job.controller.abort();
     }
     updateStatus();
   }));
   add(workspace.onDidSaveTextDocument(doc => {
-    if (doc.uri.scheme === 'file' && inputFile(doc.fileName) && config(doc.uri).get('checkOnSave')) {
-      compile(doc, 'check', false).catch(e => log.appendLine(e.message));
-    }
+    saved(doc).catch(error => log.error(error.message));
   }));
   function releaseClosedProjects() {
     const tabs = window.tabGroups.all.flatMap(group => group.tabs);
     for (const [main, state] of projects) {
       if (state.preview && !tabs.some(tab => tab.input instanceof vscode.TabInputCustom &&
           tab.input.uri.toString() === state.preview.toString())) state.preview = undefined;
-      if (state.manual || state.preview || workspace.textDocuments.some(d => state.inputs.has(d.fileName))) continue;
-      state.controller?.abort();
+      if (state.commandPending || state.preview || workspace.textDocuments.some(d => state.inputs.has(d.fileName))) continue;
+      state.job?.controller.abort();
+      clearTimeout(state.saveTimer);
       state.diagnostics.dispose();
       projects.delete(main);
     }
@@ -284,7 +372,8 @@ function activate(context) {
   }));
   function clearProjects() {
     for (const state of projects.values()) {
-      state.controller?.abort();
+      clearTimeout(state.saveTimer);
+      state.job?.controller.abort();
       state.diagnostics.dispose();
     }
     projects.clear();

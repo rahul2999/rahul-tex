@@ -58,6 +58,17 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "rahulTex.cancelCompilation",
+        "title": "Cancel Compilation",
+        "category": "Rahul TeX",
+        "enablement": "rahulTex.canCancel"
+      },
+      {
+        "command": "rahulTex.showOutput",
+        "title": "Show Output",
+        "category": "Rahul TeX"
+      },
+      {
         "command": "rahulTex.selectMain",
         "title": "Select Main Document",
         "category": "Rahul TeX",
@@ -65,6 +76,12 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "rahulTex.cancelCompilation",
+          "when": "rahulTex.canCancel"
+        }
+      ],
       "editor/title": [
         {
           "command": "rahulTex.buildPreview",
@@ -87,6 +104,12 @@
           "default": true,
           "scope": "resource",
           "description": "Check braces and environments after a short typing pause."
+        },
+        "rahulTex.rebuildPreviewOnSave": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Rebuild an open Rahul TeX PDF preview when you save the main document or a known project input."
         },
         "rahulTex.checkOnSave": {
           "type": "boolean",

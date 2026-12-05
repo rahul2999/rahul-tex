@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The VS Code extension can refresh open PDF previews when a project input is saved. Manual builds and checks have a cancel control, and compiler errors link to Problems, CLI settings or the output log.
+
 - Added searchable documentation with installation, first-PDF and multi-file guides, a CLI reference, and downloadable examples.
 
 - Fixed a Windows stack overflow when reporting excessively nested LaTeX input.

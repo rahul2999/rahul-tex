@@ -41,4 +41,4 @@ A successful check exits quietly. Run `rahul-tex build hello.tex` to replace the
 
 ## Preview while editing
 
-Open the project folder in desktop VS Code, install the extension, and run **Rahul TeX: Build and Preview**. Run it again after editing to refresh the PDF. [Set up the editor](../../editors/vscode/README.md)
+Open the project folder in desktop VS Code, install the extension, and run **Rahul TeX: Build and Preview**. Enable **Rahul Tex: Rebuild Preview On Save** to refresh the open PDF as you save edits. [Set up the editor](../../editors/vscode/README.md)

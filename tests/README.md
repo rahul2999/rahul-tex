@@ -31,7 +31,7 @@ Run `cargo test --locked --offline --test build layout::` for the PDF layout sui
 
 ## VS Code extension
 
-Run `npm test` in `editors/vscode` for dependency-free lint and path tests. Build the CLI in release mode, then run `node test/desktop.cjs "<VS Code desktop executable>" "<absolute path to rahul-tex>"` from that directory. On macOS the desktop executable is `/Applications/Visual Studio Code.app/Contents/MacOS/Code`. The runner creates its own workspace and profile, opens a temporary window, and removes its files on exit. Supply an unpacked extension directory as a third argument to exercise the packaged runtime. Desktop integration covers language recognition, real compiler diagnostics, side-by-side PDF tabs, saving edits, failed builds and preview recovery.
+Run `npm test` in `editors/vscode` for dependency-free lint and path tests. Build the CLI in release mode, then run `node test/desktop.cjs "<VS Code desktop executable>" "<absolute path to rahul-tex>"` from that directory. On macOS the desktop executable is `/Applications/Visual Studio Code.app/Contents/MacOS/Code`. The runner creates its own workspace and profile, opens a temporary window, and removes its files on exit. Supply an unpacked extension directory as a third argument to exercise the packaged runtime. Desktop integration covers language recognition, real compiler diagnostics, side-by-side PDF tabs, saving edits, failed builds and preview recovery. It also exercises automatic builds for two open PDFs that share an input, closing a preview, canceling a running check and building again.
 
 | Scenario | Expected result |
 | --- | --- |
