@@ -17,6 +17,14 @@ Cargo uses the committed lockfile and vendored dependencies, so these commands w
 
 Each command writes `examples/hello.pdf`. Pass another source path to write a PDF beside that file. Build errors go to standard error and return a nonzero exit code. A failed build preserves the previous PDF. For a nested main file with shared inputs higher in the project, use `rahul-tex build --project-root . edition/main.tex` from the project root.
 
+## VS Code
+
+Install the Rahul TeX VSIX in desktop VS Code 1.149 or later. Put the local CLI on PATH or set `rahulTex.executablePath` to its absolute path. Open a `.tex` or `.rv` file and run **Rahul TeX: Build and Preview** to open the PDF beside your source.
+
+Both formats use LaTeX syntax highlighting. Live checks flag unmatched braces and environments. On save, compiler diagnostics appear in Problems, including errors in chapters and bibliography files. Use **Rahul TeX: Select Main Document** to set the entry point in a multi-file workspace. [Extension setup and settings](editors/vscode/README.md)
+
+To check a document from the terminal, run `rahul-tex check examples/hello.rv`. Both `check` and `build` accept `--json` for editor and script integration. [CLI result format](docs/compatibility.md#checking-documents-and-reading-diagnostics)
+
 ## Supported LaTeX
 
 Use the same source syntax in `.tex` and `.rv` files. The [compatibility guide](docs/compatibility.md) includes buildable examples for articles, books, reports, research papers, CVs, letters, slides, tables, and documents with raster or vector graphics.

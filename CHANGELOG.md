@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added a lightweight desktop VS Code extension for `.tex` and `.rv` with live structural lint, compiler diagnostics on save, main-document selection and side-by-side PDF preview.
+- Added `rahul-tex check` for read-only document validation and `--json` results with source locations and input paths for both checking and building.
+
 - Added native two-column conference layout, contents and caption lists, page footnotes, appendix counters and top-level PDF bookmarks.
 - Added paragraph and flexible-width table columns, spanning cells, multipage table headers and footers, literal listings and Java highlighting.
 - Added explicit project roots for shared inputs, Latin-1 input, author–year citations, binary EPS previews and compact storage for raster graphics.

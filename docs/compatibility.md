@@ -21,6 +21,14 @@ Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It impleme
 | [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | Deferred float placement, user-specified trimming and color-profile handling |
 | [Harbor entrance](../tests/fixtures/documents/vectors.tex) | A vector SVG with reusable buoys and selectable text, followed by two cropped PDF pages with different internal rotations | SVG gradients, filters, stylesheets and external assets, PDF page annotations and interactive forms |
 
+## Checking documents and reading diagnostics
+
+`rahul-tex check <source>` parses, resolves references and lays out the document without writing a PDF. `check` accepts the same `--project-root` as `build`. Use `--` before a source path that starts with a dash.
+
+Add `--json` to either command to print one JSON object on standard output. A successful result has `ok: true`, an empty `diagnostics` array, and a `pdf` path for a build or `null` for a check. The `inputs` array lists the physical source and bibliography files read during parsing, including on a partial parse. These paths let editors associate chapters with their main document. Compiler logs go to standard error.
+
+A compilation error exits with code 1 and returns `ok: false`, `pdf: null` and a diagnostic with `file`, `message` and `category` (`input`, `source`, `layout` or `output`). Source locations include one-based `line` and `column`, counting Unicode scalar values. A successful command exits with code 0. Invalid CLI arguments print usage on standard error and exit with code 2.
+
 ## Source files and graphics
 
 Use braced literal paths relative to the main document's directory. `\input{parts/settings}` reads `parts/settings.tex`. An explicit `.rv` extension also works. `\input` inserts the source at the point of use. `\include` starts and ends the included text at a page boundary. Errors in included source identify its file, line and column. Duplicate labels, unresolved references and missing files fail the build and preserve the previous PDF.

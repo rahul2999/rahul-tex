@@ -1,0 +1,109 @@
+{
+  "name": "rahul-tex",
+  "displayName": "Rahul TeX",
+  "description": "Lint LaTeX and RV sources, build with the local Rahul TeX compiler, and preview the resulting PDF beside the source.",
+  "publisher": "rahul2999",
+  "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rahul2999/rahul-tex.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.149.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Visualization"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:latex"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax highlighting and live structural checks work in Restricted Mode. Compiler commands require a trusted workspace."
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "latex",
+        "extensions": [
+          ".rv"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "rahulTex.buildPreview",
+        "title": "Build and Preview",
+        "category": "Rahul TeX",
+        "icon": "$(open-preview)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "rahulTex.check",
+        "title": "Check Document",
+        "category": "Rahul TeX",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "rahulTex.selectMain",
+        "title": "Select Main Document",
+        "category": "Rahul TeX",
+        "enablement": "isWorkspaceTrusted"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "rahulTex.buildPreview",
+          "when": "editorLangId == latex && (resourceScheme == file || resourceScheme == untitled) && isWorkspaceTrusted",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Rahul TeX",
+      "properties": {
+        "rahulTex.executablePath": {
+          "type": "string",
+          "default": "rahul-tex",
+          "scope": "machine",
+          "description": "Absolute path to the local Rahul TeX executable, or its executable name on PATH."
+        },
+        "rahulTex.lintOnType": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Check braces and environments after a short typing pause."
+        },
+        "rahulTex.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Check the saved main document with the local compiler without writing a PDF."
+        },
+        "rahulTex.mainFile": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Main .tex or .rv file relative to this workspace folder. Leave empty to build the active root document."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

@@ -2005,3 +2005,70 @@ fn author_year_citations_decode_bibliography_accents() {
     assert!(pdf.contains("Branch angles"));
     assert!(pdf.contains(r"Ren\351"));
 }
+
+#[test]
+fn check_validates_both_source_formats_without_touching_output() {
+    let project = Project::new();
+    for (file, source) in [("notes.tex", TEX), ("notes.rv", RV)] {
+        fs::write(project.0.join(file), source).unwrap();
+        let invoke = || {
+            Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+                .current_dir(&project.0)
+                .args(["check", "--project-root", ".", "--json", file])
+                .env("PATH", "")
+                .output()
+                .unwrap()
+        };
+        let good = invoke();
+        assert!(good.status.success());
+        assert!(good.stderr.is_empty());
+        let expected =
+            format!("{{\"ok\":true,\"pdf\":null,\"inputs\":[\"{file}\"],\"diagnostics\":[]}}\n");
+        assert_eq!(String::from_utf8(good.stdout).unwrap(), expected);
+        let pdf = project.0.join("notes.pdf");
+        assert!(!pdf.exists());
+        fs::write(&pdf, b"previous output").unwrap();
+        assert!(invoke().status.success());
+        fs::write(
+            project.0.join(file),
+            source.replace(r"\section*", r"\unknown"),
+        )
+        .unwrap();
+        let bad = invoke();
+        assert_eq!(bad.status.code(), Some(1));
+        let report = String::from_utf8(bad.stdout).unwrap();
+        assert!(report.contains(r#""category":"source""#));
+        assert!(report.contains(r#""line":4,"column":1"#));
+        assert!(report.contains(r"unsupported command \\unknown"));
+        assert_eq!(fs::read(&pdf).unwrap(), b"previous output");
+        fs::remove_file(pdf).unwrap();
+    }
+}
+
+#[test]
+fn editor_build_returns_the_written_path_and_check_reports_layout_errors() {
+    let project = Project::new();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+            .current_dir(&project.0)
+            .args(args)
+            .env("PATH", "")
+            .output()
+            .unwrap()
+    };
+    fs::write(project.0.join("-entry.rv"), TEX).unwrap();
+    let result = cli(&["build", "--json", "--", "-entry.rv"]);
+    assert!(result.status.success());
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains(r#""pdf":"-entry.pdf""#));
+    let bytes = fs::read(project.0.join("-entry.pdf")).unwrap();
+    fs::write(project.0.join("-entry.rv"),r"\documentclass{article}\begin{document}\begin{tabular}{l}AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\end{tabular}\end{document}").unwrap();
+    let fail = cli(&["check", "--json", "--", "-entry.rv"]);
+    assert_eq!(fail.status.code(), Some(1));
+    assert!(String::from_utf8(fail.stdout)
+        .unwrap()
+        .contains(r#""category":"layout""#));
+    assert_eq!(bytes, fs::read(project.0.join("-entry.pdf")).unwrap());
+    assert_eq!(cli(&["check", "--json"]).status.code(), Some(2));
+}
