@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "Usage: rahul-tex build <document.tex|document.rv>\nWrites a PDF beside the source file.\nUse --licenses for bundled asset notices.";
+    "Usage: rahul-tex build [--project-root <directory>] <document.tex|document.rv>\nWrites a PDF beside the source file.\nUse --licenses for bundled asset notices.";
 
 fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // A sibling temporary file keeps the final rename on the same filesystem.
@@ -44,7 +44,7 @@ fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     ))
 }
 
-fn build(path: &Path) -> Result<PathBuf, String> {
+fn build(path: &Path, root: Option<&Path>) -> Result<PathBuf, String> {
     let ext = path.extension().and_then(OsStr::to_str).unwrap_or("");
     if !["tex", "rv"]
         .iter()
@@ -52,10 +52,10 @@ fn build(path: &Path) -> Result<PathBuf, String> {
     {
         return Err(format!("{}: expected a .tex or .rv source", path.display()));
     }
-    let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let source = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut input =
-        input::Input::new(path, source).map_err(|e| format!("{}: {e}", path.display()))?;
-    let article = parser::parse(&mut input).map_err(|error| input.diagnostic(error))?;
+        input::Input::new(path, source, root).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut article = parser::parse(&mut input).map_err(|error| input.diagnostic(error))?;
     let output = path.with_extension("pdf");
     if let (Ok(input), Ok(existing)) = (path.canonicalize(), output.canonicalize()) {
         if input == existing {
@@ -65,7 +65,8 @@ fn build(path: &Path) -> Result<PathBuf, String> {
             ));
         }
     }
-    let pages = layout::typeset(&article).map_err(|msg| format!("{}: {msg}", path.display()))?;
+    let pages = layout::contents::typeset(&mut article)
+        .map_err(|msg| format!("{}: {msg}", path.display()))?;
     save_pdf(&output, &pdf::encode(&pages, &article))
         .map_err(|e| format!("{}: {e}", output.display()))?;
     Ok(output)
@@ -93,13 +94,24 @@ fn main() -> ExitCode {
             )
         ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),
-        [cmd, path] if cmd == "build" => match build(Path::new(path)) {
-            Ok(out) => println!("{}", out.display()),
-            Err(e) => {
-                eprintln!("{e}");
-                return ExitCode::FAILURE;
+        [cmd, args @ ..] if cmd == "build" => {
+            let (path, root) = match args {
+                [path] => (path, None),
+                [flag, root, path] if flag == "--project-root" => (path, Some(Path::new(root))),
+                [path, flag, root] if flag == "--project-root" => (path, Some(Path::new(root))),
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                }
+            };
+            match build(Path::new(path), root) {
+                Ok(out) => println!("{}", out.display()),
+                Err(e) => {
+                    eprintln!("{e}");
+                    return ExitCode::FAILURE;
+                }
             }
-        },
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

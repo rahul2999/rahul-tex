@@ -108,7 +108,7 @@ fn malformed_input_fails_without_publishing_a_pdf() {
         TEX.replace(r"\texttt{.rv}", r"\texttt{.rv"),
         TEX.replace("mc^2", "mc^{}"),
         TEX.replace("article", "unknownclass"),
-        TEX.replace("Hello", "Héllo"),
+        TEX.replace("Hello", "猫"),
     ] {
         let result = project.build("invalid.tex", &source);
         assert!(!result.status.success());
@@ -1789,4 +1789,219 @@ fn vector_graphics_failures_preserve_the_last_pdf() {
         );
         assert_eq!(fs::read(p.0.join("map.pdf")).unwrap(), last);
     }
+}
+
+#[test]
+fn report_directories_captions_and_footnotes_resolve_in_one_build() {
+    let project = Project::new();
+    let doc = r"\documentclass{report}\usepackage{hyperref}
+\begin{document}\pagenumbering{roman}\tableofcontents\listoffigures
+\pagenumbering{arabic}\pdfbookmark[0]{Trailhead}{start}
+\chapter{Distances}\label{start}\begin{figure}[H]North\caption[Profile]{Elevation profile}\label{fig:north}\end{figure}
+Trail marker\footnote{Measured at dawn.} See Figure \ref{fig:north}.
+\appendix\chapter{Map legend}\end{document}";
+    for name in ["walk.tex", "walk.rv"] {
+        let run = project.build(name, doc);
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let pdf = project.pdf("walk.pdf");
+        for expected in [
+            "Contents",
+            "List of Figures",
+            "Profile",
+            "Elevation profile",
+            "Measured at dawn.",
+            "/Title <FEFF0054007200610069006C0068006500610064>",
+            "/Outlines",
+            "/Dests",
+            "1.1",
+            "Map legend",
+        ] {
+            assert!(pdf.contains(expected), "{expected}");
+        }
+    }
+}
+
+#[test]
+fn multirow_and_flexible_columns_keep_cell_text_in_order() {
+    let project = Project::new();
+    let doc = r"\documentclass{article}\usepackage{array,tabularx,multirow,adjustbox}
+\begin{document}\begin{adjustbox}{minipage=220pt,center}
+\setlength\extrarowheight{2pt}\begin{tabularx}{200pt}{|m{35pt}|X|}
+\multirow{2}{*}{Water} & First reading at sunrise.\\
+\cline{2-2} & Second reading at noon.\\
+\multicolumn{2}{c}{Combined reading}\\\hline
+\end{tabularx}\end{adjustbox}\end{document}";
+    let result = project.build("gauge.rv", doc);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("gauge.pdf");
+    for text in ["Water", "sunrise.", "noon.", "Combined reading"] {
+        assert!(pdf.contains(text), "{text}");
+    }
+    assert!(pdf.contains(" re f"));
+    assert_eq!(pdf.matches("/Type /Page ").count(), 1);
+    let result = project.build("gauge.rv", &doc.replace("multirow{2}", "multirow{4}"));
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("span exceeds"));
+    assert_eq!(project.pdf("gauge.pdf"), pdf);
+}
+
+#[test]
+fn longtable_repeats_header_and_footer_and_keeps_final_row() {
+    let project = Project::new();
+    let rows = (1..=105)
+        .map(|n| format!(r"Pass {n} & depth {}\\", n + 10))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let source = format!(
+        r"\documentclass{{article}}\usepackage{{longtable}}\begin{{document}}
+\begin{{longtable}}{{|l|p{{85pt}}|}}
+Opening & Depth\\\endfirsthead
+Continued & Depth\\\endhead
+More & below\\\endfoot
+Final & measurement\\\endlastfoot
+{rows}\end{{longtable}}\end{{document}}"
+    );
+    let result = project.build("depth.tex", &source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("depth.pdf");
+    let pages = pdf.matches("/Type /Page ").count();
+    assert!(pages >= 2);
+    assert_eq!(pdf.matches("(Continued)").count(), pages - 1);
+    assert_eq!(pdf.matches("(More)").count(), pages - 1);
+    assert_eq!(pdf.matches("(Opening)").count(), 1);
+    assert_eq!(pdf.matches("(Final)").count(), 1);
+    assert!(pdf.contains("(Pass 105)"));
+}
+
+#[test]
+fn listings_treat_tex_special_characters_as_literal_data() {
+    let project = Project::new();
+    let source = r"\documentclass{article}\usepackage{minted,dirtree}
+\begin{document}\dirtree{.1 Orchard. .2 Plums.}
+\begin{minted}[linenos,frame=lines]{java}
+public int count = 6 % 4; // # and \unknown
+\end{minted}
+\begin{minted}{text}
+a_b # literal
+\end{minted}
+\end{document}";
+    let result = project.build("list.rv", source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("list.pdf");
+    for word in [
+        "Orchard", "Plums", "public", "count", "unknown", "literal", "/Courier",
+    ] {
+        assert!(pdf.contains(word), "{word}");
+    }
+    assert!(!project
+        .build("bad.tex", &source.replace("{java}", "{unknown}"))
+        .status
+        .success());
+}
+
+#[test]
+fn conference_title_spans_two_columns_in_both_input_formats() {
+    let project = Project::new();
+    let doc = r"\documentclass[conference]{IEEEtran}\title{Contours}
+\author{\IEEEauthorblockN{River Lab}\IEEEauthorblockA{Survey Unit}}
+\begin{document}\maketitle\begin{abstract}Survey description.\end{abstract}
+\begin{IEEEkeywords}contours\end{IEEEkeywords}
+LeftMarker\newpage RightMarker\end{document}";
+    let mut expected = None;
+    for name in ["paper.tex", "paper.rv"] {
+        let result = project.build(name, doc);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let bytes = fs::read(project.0.join("paper.pdf")).unwrap();
+        let pdf = inspect_pdf(&bytes);
+        assert_eq!(pdf.matches("/Type /Page ").count(), 1);
+        for text in [
+            "Contours",
+            "River Lab",
+            "Survey Unit",
+            "Abstract",
+            "Index Terms",
+            "LeftMarker",
+            "RightMarker",
+        ] {
+            assert!(pdf.contains(text), "{text}");
+        }
+        if let Some(first) = expected {
+            assert_eq!(first, bytes);
+        }
+        expected = Some(bytes);
+    }
+}
+
+#[test]
+fn explicit_project_root_finds_shared_inputs_and_prefers_nearby_files() {
+    let project = Project::new();
+    let nested = project.0.join("edition");
+    fs::create_dir(&nested).unwrap();
+    fs::write(project.0.join("shared.tex"), "Shared text.").unwrap();
+    fs::write(project.0.join("caption.tex"), "Other caption.").unwrap();
+    fs::write(nested.join("caption.tex"), "Local caption.").unwrap();
+    fs::write(nested.join("draft.rv"),b"\\documentclass{article}\\usepackage[latin1]{inputenc}\\begin{document}Caf\xe9. \\input{shared} \\input{caption}\\end{document}").unwrap();
+    let build = |root: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+            .env("PATH", "")
+            .arg("build")
+            .arg("--project-root")
+            .arg(root)
+            .arg(nested.join("draft.rv"))
+            .output()
+            .unwrap()
+    };
+    assert!(!build(&nested).status.success());
+    assert!(build(&project.0).status.success());
+    let pdf = project.pdf("edition/draft.pdf");
+    assert!(pdf.contains(r"Caf\351"));
+    assert!(pdf.contains("Shared text."));
+    assert!(pdf.contains("Local caption."));
+    assert!(!pdf.contains("Other caption."));
+    let outside = Project::new();
+    let error = build(&outside.0);
+    assert!(!error.status.success());
+    assert!(String::from_utf8_lossy(&error.stderr).contains("contain the main document"));
+}
+
+#[test]
+fn author_year_citations_decode_bibliography_accents() {
+    let project = Project::new();
+    fs::write(
+        project.0.join("trees.bib"),
+        r#"@book{oak, author={Ren{\'e} Vale}, title={Branch angles}, year={2021}}\n@book{elm,author={Ren{\'e} Vale}, title={Leaf sizes}, year={2021}}"#,
+    )
+    .unwrap();
+    let doc = r"\documentclass{article}\usepackage{natbib}\begin{document}Result \citep{oak,elm}.\bibliographystyle{apalike}\bibliography{trees}\end{document}";
+    let run = project.build("trees.rv", doc);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let pdf = project.pdf("trees.pdf");
+    assert!(pdf.contains("Vale, 2021a"));
+    assert!(pdf.contains("Vale, 2021b"));
+    assert!(pdf.contains("Branch angles"));
+    assert!(pdf.contains(r"Ren\351"));
 }

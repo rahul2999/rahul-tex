@@ -48,6 +48,9 @@ pub(crate) struct Input {
     text: String,
     sources: Vec<Source>,
     root: PathBuf,
+    source_dir: PathBuf,
+    pub latin1: bool,
+    pub needs_latin1: bool,
     // Remaining parent tokens at each file entry, used to detect active cycles.
     active: Vec<ActiveFile>,
     eof: usize,
@@ -56,15 +59,28 @@ pub(crate) struct Input {
 }
 
 impl Input {
-    pub fn new(path: &Path, text: String) -> std::io::Result<Self> {
-        let root = path
+    pub fn new(path: &Path, bytes: Vec<u8>, root: Option<&Path>) -> std::io::Result<Self> {
+        let source_dir = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."))
             .canonicalize()?;
+        let root = root.unwrap_or(&source_dir).canonicalize()?;
+        if !source_dir.starts_with(&root) || !root.is_dir() {
+            return Err(std::io::Error::other(
+                "project root must contain the main document",
+            ));
+        }
+        let (text, needs_latin1) = match String::from_utf8(bytes) {
+            Ok(text) => (text, false),
+            Err(err) => (err.into_bytes().into_iter().map(char::from).collect(), true),
+        };
         let stack = Self::lex(&text, 0, false);
         Ok(Self {
             stack,
+            source_dir,
+            needs_latin1,
+            latin1: false,
             root,
             eof: text.len(),
             text,
@@ -90,9 +106,20 @@ impl Input {
         format!("{}:{line}:{column}: {}", file.path.display(), error.message)
     }
 
+    fn candidate(&self, path: &Path, at: usize) -> Result<PathBuf> {
+        let local = self.source_dir.join(path);
+        if self.source_dir == self.root
+            || local
+                .try_exists()
+                .map_err(|e| Error::new(at, e.to_string()))?
+        {
+            Ok(local)
+        } else {
+            Ok(self.root.join(path))
+        }
+    }
     pub fn project_has(&self, relative: &Path, at: usize) -> Result<bool> {
-        self.root
-            .join(relative)
+        self.candidate(relative, at)?
             .try_exists()
             .map_err(|e| Error::new(at, e.to_string()))
     }
@@ -102,12 +129,12 @@ impl Input {
         if path.as_os_str().is_empty() || path.is_absolute() || name.contains('\\') {
             return Err(Error::new(at, "expected a literal relative image path"));
         }
-        let extensions = ["png", "jpg", "jpeg", "pdf", "svg"];
+        let extensions = ["png", "jpg", "jpeg", "pdf", "svg", "eps"];
         let candidates = if let Some(ext) = path.extension() {
             if !extensions.iter().any(|s| ext.eq_ignore_ascii_case(s)) {
                 return Err(Error::new(
                     at,
-                    "supported image formats are PNG, JPEG, PDF and SVG",
+                    "supported image formats are PNG, JPEG, PDF, SVG and EPS previews",
                 ));
             }
             vec![path.to_owned()]
@@ -146,7 +173,7 @@ impl Input {
         if path.extension().is_none() {
             return Err(Error::new(
                 at,
-                format!("image {name} not found (tried .png, .jpg, .jpeg, .pdf and .svg)"),
+                format!("image {name} not found (tried .png, .jpg, .jpeg, .pdf, .svg and .eps)"),
             ));
         }
         self.project_file(path, at)
@@ -161,7 +188,10 @@ impl Input {
         }
         let read_error =
             |err: std::io::Error| Error::new(at, format!("input {}: {err}", path.display()));
-        let resolved = self.root.join(path).canonicalize().map_err(read_error)?;
+        let resolved = self
+            .candidate(path, at)?
+            .canonicalize()
+            .map_err(read_error)?;
         if !resolved.starts_with(&self.root)
             || !fs::metadata(&resolved).map_err(read_error)?.is_file()
         {
@@ -320,16 +350,21 @@ impl Input {
         }
         let read_error =
             |err: std::io::Error| Error::new(at, format!("input {}: {err}", resolved.display()));
-        let mut body = String::new();
+        let mut bytes = Vec::new();
         File::open(resolved)
             .map_err(read_error)?
             .take(self.input_budget as u64 + 1)
-            .read_to_string(&mut body)
+            .read_to_end(&mut bytes)
             .map_err(read_error)?;
         self.input_budget = self
             .input_budget
-            .checked_sub(body.len())
+            .checked_sub(bytes.len())
             .ok_or_else(|| Error::new(at, "input byte limit exceeded"))?;
+        let mut body = match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(err) if self.latin1 => err.into_bytes().into_iter().map(char::from).collect(),
+            Err(_) => return Err(Error::new(at, "source is not valid UTF-8")),
+        };
         if !body.is_empty() && !body.ends_with('\n') {
             body.push('\n');
         }
@@ -501,6 +536,43 @@ impl Input {
             tokens.push(t);
         }
         Ok(tokens)
+    }
+    /// Read verbatim lines from this source without expanding or executing their contents.
+    pub fn listing(&mut self, at: usize) -> Result<String> {
+        let file_end = self
+            .sources
+            .iter()
+            .find(|f| f.start > at)
+            .map_or(self.text.len(), |f| f.start - 1);
+        let src = &self.text[at..file_end];
+        let start = src
+            .find('\n')
+            .ok_or_else(|| Error::new(at, "expected a listing on the next line"))?
+            + 1;
+        let mut end = start;
+        for line in src[start..].split_inclusive('\n') {
+            if line.trim() == r"\end{minted}" {
+                let marker = at + end + line.find('\\').unwrap();
+                let body = src[start..end].to_owned();
+                while self
+                    .stack
+                    .last()
+                    .is_some_and(|t| t.at >= at && t.at < marker)
+                {
+                    self.pop()?;
+                }
+                if self.position() != marker {
+                    return Err(Error::new(at, "verbatim listing must be literal source"));
+                }
+                self.expect(r"\end")?;
+                if self.argument()? != "minted" {
+                    return Err(Error::new(at, "invalid listing terminator"));
+                }
+                return Ok(body);
+            }
+            end += line.len();
+        }
+        Err(Error::new(at, "unterminated minted listing"))
     }
     pub fn link_target(&mut self) -> Result<String> {
         Ok(self

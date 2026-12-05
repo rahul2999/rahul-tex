@@ -20,6 +20,9 @@ fn literal(s: &str) -> String {
             '\u{a0}' => escaped.push(' '),
             '±' => escaped.push_str("\\261"),
             '≥' => escaped.push_str("\\263"),
+            c if crate::fonts::extended(c).is_some() => {
+                write!(escaped, "\\{:03o}", crate::fonts::extended(c).unwrap().0).unwrap()
+            }
             _ => escaped.push(c),
         }
     }
@@ -42,6 +45,10 @@ fn standard_resource(face: Face) -> usize {
         Face::Mono => 4,
         Face::BoldItalic => 5,
         Face::Symbol => 6,
+        Face::Sans => 13,
+        Face::SansBold => 14,
+        Face::SansItalic => 15,
+        Face::SansBoldItalic => 16,
     }
 }
 
@@ -96,10 +103,15 @@ fn content(page: &Page) -> String {
         let (x, y) = (m.x, m.y);
         let color = match &m.mark {
             Mark::Text { style, .. } => style.color,
-            Mark::Rule { color, .. }
+            Mark::Circle { color, .. }
+            | Mark::Rule { color, .. }
             | Mark::Delimiter { color, .. }
             | Mark::Radical { color, .. } => *color,
-            Mark::Image { .. } => None,
+            Mark::PageStyle(_)
+            | Mark::Anchor(_)
+            | Mark::Note(_)
+            | Mark::Rectangle { .. }
+            | Mark::Image { .. } => None,
             Mark::Rotated { .. } => unreachable!(),
         };
         if let Some(color) = color {
@@ -107,6 +119,28 @@ fn content(page: &Page) -> String {
             writeln!(stream, "q {r:.4} {g:.4} {b:.4} rg {r:.4} {g:.4} {b:.4} RG").unwrap();
         }
         match &m.mark {
+            Mark::PageStyle(_) | Mark::Anchor(_) | Mark::Note(_) => (),
+            Mark::Circle {
+                radius: r, filled, ..
+            } => {
+                let (cx, cy) = (x + r, y + r);
+                let k = r * 0.55228475;
+                let (right, top) = (cx + r, cy + r);
+                let op = if *filled { "f" } else { "S" };
+                writeln!(stream,"q 0.4 w {right} {cy} m {right} {} {} {top} {cx} {top} c {} {top} {x} {} {x} {cy} c {x} {} {} {y} {cx} {y} c {} {y} {right} {} {right} {cy} c h {op} Q",cy+k,cx+k,cx-k,cy+k,cy-k,cx-k,cx+k,cy-k).unwrap();
+            }
+            Mark::Rectangle {
+                width,
+                height,
+                stroke,
+            } => {
+                let op = if *stroke { "S" } else { "f" };
+                writeln!(
+                    stream,
+                    "q 0.4 w {x:.3} {y:.3} {width:.3} {height:.3} re {op} Q"
+                )
+                .unwrap();
+            }
             Mark::Rotated { .. } => unreachable!(),
             Mark::Delimiter {
                 ch,
@@ -266,8 +300,19 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         "Courier",
         "Times-BoldItalic",
         "Symbol",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "Helvetica",
+        "Helvetica-Bold",
+        "Helvetica-Oblique",
+        "Helvetica-BoldOblique",
     ];
-    let mut standard = [false; 6];
+    let mut standard = [false; 16];
+    let mut extra_encoding = [false; 16];
     let mut resources = String::new();
     let mut embedded = BTreeMap::new();
     let mut uses_icons = false;
@@ -289,7 +334,9 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                         .or_insert_with(|| (font, BTreeSet::new()));
                     codes.extend(text.chars().map(|c| (Font::index(c) + 32) as u8));
                 } else {
-                    standard[standard_resource(style.face) - 1] = true;
+                    let index = standard_resource(style.face) - 1;
+                    standard[index] = true;
+                    extra_encoding[index] |= text.contains(['İ', 'ş', 'Ş']);
                 }
             }
         });
@@ -308,8 +355,10 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                 .into_bytes(),
             );
             format!("/ToUnicode {} 0 R", objects.len())
-        } else {
+        } else if !extra_encoding[i] {
             "/Encoding /WinAnsiEncoding".to_owned()
+        } else {
+            "/Encoding << /BaseEncoding /WinAnsiEncoding /Differences [129 /Idotaccent 141 /scedilla /Scedilla] >>".to_owned()
         };
         objects.push(
             format!("<< /Type /Font /Subtype /Type1 /BaseFont /{font} {encoding} >>").into_bytes(),
@@ -341,7 +390,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                 write!(images, " /Im{i} {id} 0 R").unwrap();
                 continue;
             }
-            ImageData::Png {
+            ImageData::Raster {
                 width,
                 height,
                 gray,
@@ -350,15 +399,18 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
             } => {
                 let attrs = raster_attrs(width, height);
                 let mut mask = String::new();
-                if !alpha.is_empty() {
-                    objects.push(stream_object(
-                        alpha,
-                        &format!("{attrs} /ColorSpace /DeviceGray"),
+                if !alpha.bytes.is_empty() {
+                    objects.push(encoded_stream(
+                        &alpha.bytes,
+                        &format!("{attrs} /ColorSpace /DeviceGray{}", alpha.filter),
                     ));
                     mask = format!(" /SMask {} 0 R", objects.len());
                 }
                 let space = if *gray { "/DeviceGray" } else { "/DeviceRGB" };
-                stream_object(pixels, &format!("{attrs} /ColorSpace {space}{mask}"))
+                encoded_stream(
+                    &pixels.bytes,
+                    &format!("{attrs} /ColorSpace {space}{mask}{}", pixels.filter),
+                )
             }
             ImageData::Jpeg {
                 width,
@@ -386,6 +438,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         images = format!(" /XObject <<{images} >>");
     }
     let mut kids = String::new();
+    let mut page_objects = Vec::new();
     for page in pages {
         let mut annots = String::new();
         visit(page, Transform::IDENTITY, &mut |m, transform| {
@@ -408,15 +461,20 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                         .iter()
                         .map(|p| p.1)
                         .fold(f64::NEG_INFINITY, f64::max);
-                    let target = literal(uri);
+                    let action = if let Some(id) = a.internal_links.get(&link) {
+                        format!("/Dest /section{id}")
+                    } else {
+                        format!("/A << /S /URI /URI {} >>", literal(uri))
+                    };
                     objects.push(format!(
                         "<< /Type /Annot /Subtype /Link /Rect [{left:.3} {bottom:.3} {right:.3} {top:.3}] \
-                         /Border [0 0 0] /A << /S /URI /URI {target} >> >>"
+                         /Border [0 0 0] {action} >>"
                     ).into_bytes());
                 }
             }
         });
         let id = objects.len() + 1;
+        page_objects.push(id);
         write!(kids, "{id} 0 R ").unwrap();
         objects.push(
             format!(
@@ -435,6 +493,57 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         a.page.height
     )
     .into_bytes();
+    if !a.internal_links.is_empty()
+        || a.directory
+            .iter()
+            .any(|e| e.kind == crate::layout::contents::Kind::Bookmark)
+    {
+        let mut catalog = String::from("<< /Type /Catalog /Pages 2 0 R /Dests <<");
+        for (i, entry) in a.directory.iter().enumerate() {
+            write!(
+                catalog,
+                " /section{i} [{} 0 R /Fit]",
+                page_objects[entry.physical]
+            )
+            .unwrap();
+        }
+        catalog.push_str(" >>");
+        let bookmarks: Vec<_> = a
+            .directory
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.kind == crate::layout::contents::Kind::Bookmark)
+            .collect();
+        if !bookmarks.is_empty() {
+            let root = objects.len() + 1;
+            let count = bookmarks.len();
+            objects.push(
+                format!(
+                    "<< /Type /Outlines /Count {count} /First {} 0 R /Last {} 0 R >>",
+                    root + 1,
+                    root + count
+                )
+                .into_bytes(),
+            );
+            for (j, (id, e)) in bookmarks.into_iter().enumerate() {
+                let mut node = format!(
+                    "<< /Title {} /Parent {root} 0 R /Dest /section{id}",
+                    metadata(&e.title)
+                );
+                if j > 0 {
+                    write!(node, " /Prev {} 0 R", root + j).unwrap();
+                }
+                if j + 1 < count {
+                    write!(node, " /Next {} 0 R", root + j + 2).unwrap();
+                }
+                node.push_str(" >>");
+                objects.push(node.into_bytes());
+            }
+            write!(catalog, " /Outlines {root} 0 R").unwrap();
+        }
+        catalog.push_str(" >>");
+        objects[0] = catalog.into_bytes();
+    }
     let credits = if uses_icons {
         "/IconCredits (Icons adapted from Font Awesome Free 5.15.4 by Fonticons, Inc., https://fontawesome.com/, under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)"
     } else {

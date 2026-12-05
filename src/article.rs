@@ -12,6 +12,7 @@ pub enum Class {
     Book,
     Letter,
     Beamer,
+    Conference,
 }
 impl Class {
     pub fn chapters(self) -> bool {
@@ -23,6 +24,26 @@ pub struct Article {
     pub class: Class,
     pub fields: HashMap<String, Vec<Token>>,
     pub graphics: bool,
+    pub internal_links: HashMap<usize, usize>,
+    pub contents_name: String,
+    pub footnotes: Vec<Vec<Block>>,
+
+    pub efbox: bool,
+    pub natbib: bool,
+    pub adjustbox: bool,
+    pub tabularx: bool,
+    pub multirow: bool,
+    pub biblatex: bool,
+    pub small_captions: bool,
+    pub bold_caption_label: bool,
+    pub linktocpage: bool,
+    pub tikz: bool,
+    pub parskip: bool,
+    pub longtable: bool,
+    pub minted: bool,
+    pub dirtree: bool,
+    pub directory: Vec<crate::layout::contents::Entry>,
+
     pub graphics_paths: Vec<std::path::PathBuf>,
     pub colors: crate::color::Palette,
     pub xcolor: bool,
@@ -60,7 +81,25 @@ impl Default for Article {
             bib_order: Default::default(),
             fields: HashMap::new(),
             recto_chapters: false,
+            internal_links: HashMap::new(),
+            contents_name: "Contents".into(),
+            footnotes: Vec::new(),
             graphics: false,
+            efbox: false,
+            natbib: false,
+            adjustbox: false,
+            tabularx: false,
+            multirow: false,
+            biblatex: false,
+            small_captions: false,
+            bold_caption_label: false,
+            linktocpage: false,
+            tikz: false,
+            parskip: false,
+            longtable: false,
+            minted: false,
+            dirtree: false,
+            directory: Vec::new(),
             graphics_paths: Vec::new(),
             colors: Default::default(),
             xcolor: false,
@@ -100,6 +139,7 @@ pub fn dimension(s: &str, em: f64, at: usize) -> Result<f64> {
         ("in", 72.),
         ("pt", 72. / 72.27),
         ("em", em),
+        ("ex", em * 0.43),
     ] {
         if let Some(n) = s.strip_suffix(unit) {
             if let Ok(n) = n.trim().parse::<f64>() {
@@ -168,15 +208,21 @@ impl Macro {
 impl Article {
     pub fn font_size(&self, command: &str) -> f64 {
         let sizes = match self.size as u8 {
-            10 => [9., 10., 14.4, 17.28],
-            11 => [10., 10.95, 14.4, 17.28],
-            _ => [10.95, 12., 17.28, 20.74],
+            10 => [5., 7., 8., 9., 10., 12., 14.4, 17.28, 20.74, 24.88],
+            11 => [6., 8., 9., 10., 10.95, 12., 14.4, 17.28, 20.74, 24.88],
+            _ => [6., 8., 10., 10.95, 12., 14.4, 17.28, 20.74, 24.88, 24.88],
         };
         let index = match command {
-            "\\small" => 0,
-            "\\Large" => 2,
-            "\\LARGE" => 3,
-            _ => 1,
+            r"\tiny" => 0,
+            r"\scriptsize" => 1,
+            r"\footnotesize" => 2,
+            r"\small" => 3,
+            r"\large" => 5,
+            r"\Large" => 6,
+            r"\LARGE" => 7,
+            r"\huge" => 8,
+            r"\Huge" => 9,
+            _ => 4,
         };
         sizes[index] * 72. / 72.27
     }
@@ -197,6 +243,7 @@ impl Article {
             "report" => Class::Report,
             "letter" => Class::Letter,
             "beamer" => Class::Beamer,
+            "IEEEtran" if options.split(',').any(|o| o.trim() == "conference") => Class::Conference,
             _ => return Err(i.error(format!("unsupported document class {class}"))),
         };
         self.number_pages = self.class.chapters();
@@ -212,6 +259,12 @@ impl Article {
             self.page.top = 18.;
             self.page.bottom = 18.;
         }
+        if self.class == Class::Conference {
+            self.page.left = 48.;
+            self.page.right = 48.;
+            self.page.top = 54.;
+            self.page.bottom = 72.;
+        }
         let mut two_sided = class == "book";
         let mut open_right = class == "book";
         for opt in options.split(',').map(str::trim) {
@@ -221,6 +274,7 @@ impl Article {
                     self.page.width = 160. * 72. / 25.4;
                     self.page.height = 90. * 72. / 25.4;
                 }
+                "conference" if self.class == Class::Conference => (),
                 "oneside" => two_sided = false,
                 "twoside" if self.class.chapters() || self.class == Class::Article => {
                     two_sided = true
@@ -244,6 +298,11 @@ impl Article {
         self.two_sided = two_sided;
         self.recto_chapters = two_sided && open_right;
         self.preamble_commands(i, macros, &mut packages, None)?;
+        if i.needs_latin1 && !i.latin1 {
+            return Err(i.error(
+                "source is not valid UTF-8; Latin-1 input requires the latin1 inputenc option",
+            ));
+        }
         self.page.validate(i.position())?;
         Ok(())
     }
@@ -276,6 +335,28 @@ impl Article {
                 "\\begin" if local.is_none() && i.argument()? == "document" => break,
                 "\0endpackage" if local.is_some() => break,
                 "\\relax" => (),
+                r"\IEEEoverridecommandlockouts" if self.class == Class::Conference => (),
+                r"\def" => {
+                    i.spaces();
+                    let token = i.pop()?;
+                    let name = i.text(token).to_owned();
+                    if !name.strip_prefix('\\').is_some_and(|n| {
+                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphabetic())
+                    }) || i.peek() != "{"
+                    {
+                        return Err(Error::new(
+                            t.at,
+                            "expected a parameter-free macro definition",
+                        ));
+                    }
+                    macros.insert(
+                        name,
+                        Macro {
+                            count: 0,
+                            body: i.group()?,
+                        },
+                    );
+                }
                 "\\endinput" if local.is_some() => i.end_file(t.at)?,
                 "\\DeclareOption" if local.is_some() => {
                     if i.eat("*") {
@@ -360,15 +441,42 @@ impl Article {
                         match name {
                             "graphicx" if opts.is_empty() => self.graphics = true,
                             "booktabs" if opts.is_empty() => self.booktabs = true,
-                            "amsmath" if opts.is_empty() => self.amsmath=true,
-                            "geometry" => {self.geometry_loaded = true; self.page.configure(&opts, self.size, true, t.at)?;},
-                            "color" | "xcolor" if opts.is_empty() => self.xcolor=true,
-                            "hyperref" => { self.hyperref=true; self.url=true; self.hyper_options(&opts,t.at)?; }
-                            "url" if opts.is_empty() => self.url=true,
+                            "amsmath" if opts.is_empty() => self.amsmath = true,
+                            "geometry" => {
+                                self.geometry_loaded = true;
+                                self.page.configure(&opts, self.size, true, t.at)?;
+                            }
+                            "color" | "xcolor" if opts.is_empty() => self.xcolor = true,
+                            "hyperref" => {
+                                self.hyperref = true;
+                                self.url = true;
+                                self.hyper_options(&opts, t.at)?;
+                            }
+                            "longtable" if opts.is_empty() => self.longtable = true,
+                            "minted" if opts.is_empty() => self.minted = true,
+                            "dirtree" if opts.is_empty() => self.dirtree = true,
+                            "adjustbox" if opts.is_empty() || opts == "export" => self.adjustbox = true,
+                            "tabularx" if opts.is_empty() => self.tabularx = true,
+                            "multirow" if opts.is_empty() => self.multirow = true,
+                            "xurl" if opts.is_empty() => self.url = true,
+                            "biblatex" if requested.iter().all(|k| matches!(k.as_str(), "style=apa" | "backend=biber")) => {
+                                self.biblatex = true;
+                            }
+                            "caption" if requested.iter().all(|k| matches!(k.as_str(), "font=small" | "labelfont=bf")) => {
+                                self.small_captions = requested.iter().any(|k| k == "font=small");
+                                self.bold_caption_label = requested.iter().any(|k| k == "labelfont=bf");
+                            }
+                            "tikz" if opts.is_empty() => self.tikz = true,
+                            "efbox" if opts.is_empty() => self.efbox = true,
+                            "natbib" if opts.is_empty() => self.natbib = true,
+                            "parskip" if opts.is_empty() || opts == "parfill" => self.parskip = true,
+                            "url" if opts.is_empty() || opts == "hyphens" => self.url = true,
+                            "inputenc" if opts == "latin1" => i.latin1 = true,
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),
                             "lmodern" if opts.is_empty() => self.latin_modern = true,
-                            "setspace" | "pdfpages" | "enumitem"
-                            | "fontawesome5" if opts.is_empty() => {}
+                            "array" | "float" | "multicol" | "cite" | "textcomp" | "amsfonts"
+                            | "amssymb" | "algorithmic" | "setspace" | "pdfpages" | "enumitem"
+                            | "fontawesome5" if opts.is_empty() => (),
                             _ => return Err(Error::new(t.at, format!("unsupported package or options: {name} [{opts}]; place a compatible {name}.sty in the project"))),
                         }
                     }
@@ -386,7 +494,7 @@ impl Article {
                     "empty" => self.number_pages = false,
                     _ => return Err(Error::new(t.at, "unsupported page style")),
                 },
-                "\\setstretch" => {
+                "\\setstretch" | "\\linespread" => {
                     self.stretch = i
                         .argument()?
                         .parse()
@@ -546,6 +654,11 @@ impl Article {
                     self.color_links = val
                         .parse()
                         .map_err(|_| Error::new(at, "invalid colorlinks value"))?
+                }
+                "linktocpage" => {
+                    self.linktocpage = val
+                        .parse()
+                        .map_err(|_| Error::new(at, "invalid linktocpage value"))?
                 }
                 "urlcolor" => self.link_color = self.colors.resolve("", val, at)?,
                 "hidelinks" if val == "true" => self.color_links = false,

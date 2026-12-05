@@ -1,4 +1,5 @@
 //! Validate project images once and reuse the same PDF object at every placement.
+mod eps;
 mod form;
 mod pdf_page;
 mod svg;
@@ -16,14 +17,46 @@ pub struct Image {
     natural: (f64, f64),
 }
 
+#[derive(Default)]
+pub struct Samples {
+    pub bytes: Vec<u8>,
+    pub filter: &'static str,
+}
+impl Samples {
+    fn pack(mut data: Vec<u8>) -> Self {
+        const FILTER: &str = " /Filter /FlateDecode";
+        if data.len() > FILTER.len() {
+            let bytes = miniz_oxide::deflate::compress_to_vec_zlib(&data, 6);
+            if bytes.len() + FILTER.len() < data.len() {
+                return Self {
+                    bytes,
+                    filter: FILTER,
+                };
+            }
+        }
+        data.shrink_to_fit();
+        Self {
+            bytes: data,
+            filter: "",
+        }
+    }
+    #[cfg(test)]
+    fn unpack(&self) -> Vec<u8> {
+        if self.filter.is_empty() {
+            self.bytes.clone()
+        } else {
+            miniz_oxide::inflate::decompress_to_vec_zlib(&self.bytes).unwrap()
+        }
+    }
+}
 pub enum ImageData {
     Vector(Form),
-    Png {
+    Raster {
         width: u32,
         height: u32,
         gray: bool,
-        pixels: Vec<u8>,
-        alpha: Vec<u8>,
+        pixels: Samples,
+        alpha: Samples,
     },
     Jpeg {
         width: u32,
@@ -38,7 +71,7 @@ pub enum ImageData {
 pub struct Images {
     pub items: Vec<Image>,
     paths: HashMap<(PathBuf, usize), usize>,
-    decoded: usize,
+    retained: usize,
 }
 
 impl Images {
@@ -54,7 +87,7 @@ impl Images {
         }
         let fail = |message: String| Error::new(at, format!("{}: {message}", path.display()));
         let file = File::open(path).map_err(|e| fail(e.to_string()))?;
-        let limit = LIMIT.min((64 << 20) - self.decoded);
+        let limit = LIMIT.min((64 << 20) - self.retained);
         if file.metadata().map_err(|e| fail(e.to_string()))?.len() > LIMIT as u64 {
             return Err(fail("image file exceeds 32 MiB".into()));
         }
@@ -94,15 +127,33 @@ impl Images {
                 },
                 cost,
             )
+        } else if ext.eq_ignore_ascii_case("eps") {
+            let mut bytes = Vec::new();
+            reader
+                .take(LIMIT as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| fail(e.to_string()))?;
+            if bytes.len() > LIMIT {
+                return Err(fail("image file exceeds 32 MiB".into()));
+            }
+            let result = eps::read(&bytes, LIMIT).map_err(fail)?;
+            eprintln!(
+                "{}: using embedded TIFF preview for EPS graphic",
+                path.display()
+            );
+            result
         } else if is_jpeg {
             read_jpeg(reader, limit).map_err(fail)?
         } else {
-            read_png(reader, limit).map_err(fail)?
+            read_png(reader, LIMIT).map_err(fail)?
         };
+        if cost > limit {
+            return Err(fail("image budget exceeded".into()));
+        }
         let id = self.items.len();
         self.items.push(image);
         self.paths.insert(key, id);
-        self.decoded += cost;
+        self.retained += cost;
         Ok(id)
     }
 }
@@ -149,10 +200,13 @@ fn read_png(file: BufReader<File>, limit: usize) -> std::result::Result<(Image, 
             alpha = Vec::new();
         }
     }
+    let pixels = Samples::pack(pixels);
+    let alpha = Samples::pack(alpha);
+    let retained = pixels.bytes.len() + alpha.bytes.len();
     Ok((
         Image {
             natural,
-            data: ImageData::Png {
+            data: ImageData::Raster {
                 width: w,
                 height: h,
                 gray,
@@ -160,7 +214,7 @@ fn read_png(file: BufReader<File>, limit: usize) -> std::result::Result<(Image, 
                 alpha,
             },
         },
-        size,
+        retained,
     ))
 }
 
@@ -257,12 +311,13 @@ fn jpeg_metadata(bytes: &[u8]) -> ((f64, f64), bool) {
 }
 
 #[derive(Clone, Copy)]
-enum Extent {
+pub(crate) enum Extent {
     Points(f64),
     LineFraction(f64),
+    TextFraction(f64),
 }
 impl Extent {
-    fn parse(s: &str, em: f64, at: usize) -> Result<Self> {
+    pub(crate) fn parse(s: &str, em: f64, at: usize) -> Result<Self> {
         let val = s.trim();
         if let Some(prefix) = val
             .strip_suffix(r"\linewidth")
@@ -275,7 +330,13 @@ impl Extent {
             };
             return fraction
                 .filter(|n| n.is_finite() && *n > 0.)
-                .map(Self::LineFraction)
+                .map(|n| {
+                    if val.ends_with(r"\textwidth") {
+                        Self::TextFraction(n)
+                    } else {
+                        Self::LineFraction(n)
+                    }
+                })
                 .ok_or_else(|| Error::new(at, "invalid image width fraction"));
         }
         let v = dimension(val, em, at)?;
@@ -284,8 +345,12 @@ impl Extent {
         }
         Ok(Self::Points(v))
     }
-    fn points(self, line: f64) -> f64 {
+    pub(crate) fn points(self, line: f64) -> f64 {
+        self.in_box(line, line)
+    }
+    fn in_box(self, line: f64, text: f64) -> f64 {
         match self {
+            Self::TextFraction(n) => n * text,
             Self::Points(n) => n,
             Self::LineFraction(n) => n * line,
         }
@@ -350,6 +415,7 @@ struct Bounds {
 }
 
 enum Operation {
+    Scale(f64),
     Resize(Bounds),
     Rotate(f64, Origin),
 }
@@ -357,6 +423,8 @@ enum Operation {
 #[derive(Default)]
 pub struct Size {
     pub page: Option<usize>,
+    pub framed: bool,
+    pub alignment: f64,
     operations: Vec<Operation>,
     keep_aspect: bool,
 }
@@ -382,6 +450,22 @@ impl Size {
                         bounds.height = Some(extent);
                         bounds.total_height = key.trim() == "totalheight";
                     }
+                }
+                "left" | "center" | "right" if val == "true" => {
+                    size.alignment = match key.trim() {
+                        "right" => 1.,
+                        "center" => 0.5,
+                        _ => 0.,
+                    }
+                }
+                "scale" => {
+                    let factor = val
+                        .trim()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite() && *v > 0.)
+                        .ok_or_else(|| Error::new(at, "expected a positive image scale"))?;
+                    size.operations.push(Operation::Scale(factor));
                 }
                 "page" => {
                     size.page = Some(
@@ -412,7 +496,12 @@ impl Size {
         Ok(())
     }
 
-    pub fn place(&self, image: &Image, line: f64) -> std::result::Result<Placement, &'static str> {
+    pub fn place(
+        &self,
+        image: &Image,
+        line: f64,
+        text: f64,
+    ) -> std::result::Result<Placement, &'static str> {
         let (width, height) = image.natural;
         let mut placement = Placement {
             width,
@@ -422,10 +511,11 @@ impl Size {
         };
         for op in &self.operations {
             match op {
+                Operation::Scale(factor) => placement.scale(*factor, *factor),
                 Operation::Resize(bounds) => {
-                    let w = bounds.width.map(|v| v.points(line) / placement.width);
+                    let w = bounds.width.map(|v| v.in_box(line, text) / placement.width);
                     let h = bounds.height.map(|v| {
-                        v.points(line)
+                        v.in_box(line, text)
                             / if bounds.total_height {
                                 placement.height
                             } else {
@@ -514,12 +604,12 @@ mod tests {
     #[test]
     fn image_transforms_respect_option_order_baselines_and_rotation_origins() {
         let image = Image {
-            data: ImageData::Png {
+            data: ImageData::Raster {
                 width: 12,
                 height: 8,
                 gray: false,
-                pixels: vec![],
-                alpha: vec![],
+                pixels: Samples::default(),
+                alpha: Samples::default(),
             },
             natural: (12., 8.),
         };
@@ -545,7 +635,7 @@ mod tests {
             ),
         ] {
             let size = Size::parse(options, 12., 0).unwrap();
-            let placed = size.place(&image, 200.).unwrap();
+            let placed = size.place(&image, 200., 200.).unwrap();
             for (actual, expected) in [
                 (placed.width, width),
                 (placed.height - placed.depth, above),
@@ -560,6 +650,28 @@ mod tests {
     }
 
     #[test]
+    fn document_budget_counts_stored_color_and_alpha_streams() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/documents/parts/signal.png");
+        let mut images = Images::default();
+        images.load(&path, None, 0).unwrap();
+        let cost = images.retained;
+        assert!(cost < 12 * 8 * 4);
+        let mut exact = Images {
+            retained: (64 << 20) - cost,
+            ..Images::default()
+        };
+        exact.load(&path, None, 0).unwrap();
+        assert_eq!(exact.retained, 64 << 20);
+        let mut short = Images {
+            retained: (64 << 20) - cost + 1,
+            ..Images::default()
+        };
+        assert!(short.load(&path, None, 0).is_err());
+        assert!(short.items.is_empty());
+    }
+
+    #[test]
     fn keeps_rgb_and_alpha_samples_and_reuses_the_image() {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/documents/parts/signal.png");
@@ -567,9 +679,11 @@ mod tests {
         assert_eq!(images.load(&path, None, 0).unwrap(), 0);
         assert_eq!(images.load(&path, None, 0).unwrap(), 0);
         let image = &images.items[0];
-        let ImageData::Png { pixels, alpha, .. } = &image.data else {
+        let ImageData::Raster { pixels, alpha, .. } = &image.data else {
             panic!("expected PNG")
         };
+        let pixels = pixels.unpack();
+        let alpha = alpha.unpack();
         let colors = [[18, 81, 127, 255], [29, 160, 152, 180], [225, 160, 65, 90]];
         for y in 0..8 {
             for x in 0..12 {
