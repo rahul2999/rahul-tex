@@ -21,6 +21,12 @@ Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It impleme
 | [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | Deferred float placement, user-specified trimming and color-profile handling |
 | [Harbor entrance](../tests/fixtures/documents/vectors.tex) | A vector SVG with reusable buoys and selectable text, followed by two cropped PDF pages with different internal rotations | SVG gradients, filters, stylesheets and external assets, PDF page annotations and interactive forms |
 
+## Text, classes and packages
+
+Both file extensions use the same class options, command syntax and package search rules. An article defaults to 12 pt on US Letter. Use an explicit class option for a different body size and `\geometry` for margins and paper dimensions. Blank lines start paragraphs. Commands such as `\textbf`, `\textit`, `\emph`, `\texttt` and scoped size declarations change the surrounding text. The compiler supports common accented Latin letters, typographic quotes and dashes, and US English hyphenation.
+
+Reports, books and documents that load `lmodern` embed the Latin Modern faces used in the document. Other articles use standard PDF fonts. Inline links, lists and the available math and graphics constructs are covered in the examples above. General-purpose TeX macro execution, custom document classes and multilingual shaping remain outside the supported subset.
+
 ## Checking documents and reading diagnostics
 
 `rahul-tex check <source>` parses, resolves references and lays out the document without writing a PDF. `check` accepts the same `--project-root` as `build`. Use `--` before a source path that starts with a dash.

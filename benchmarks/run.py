@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("note", "brief", "report")
+CASES = ("note", "brief", "report", "register")
 SITES = ("north pier", "outer inlet", "east marsh", "mill pond", "west shore", "reed bed")
 NOTES = (
     "Light crossed the water in a narrow band. The team checked the scale against a second gauge.",
@@ -47,7 +47,35 @@ COMMANDS = {
 }
 
 
+def register():
+    """Three fixed pages with independently spaced tables and repeated headers."""
+    tex_pages, typ_pages, text_pages = [], [], []
+    for sheet in range(1, 4):
+        title = f"Reading register {sheet}"
+        rows = [(f"Gauge {n:02}", str(40 + n * 3)) for n in range(12 * (sheet - 1) + 1, 12 * sheet + 1)]
+        tex_pages.append("\n".join([
+            r"\vspace*{6pt}", rf"\section*{{{title}}}", r"\begin{tabular}{lr}",
+            r"\textbf{Instrument} & \textbf{Reading}\\[3pt]",
+            *(rf"{name} & {value}\\[2pt]" for name, value in rows),
+            r"\end{tabular}",
+        ]))
+        typ_pages.append("\n".join([
+            "#v(6pt)", "= " + title,
+            "#table(columns: (auto, auto), align: (left, right), stroke: none,",
+            "  inset: (x: 6pt, y: 2pt), [*Instrument*], [*Reading*],",
+            *(f"  [{name}], [{value}]," for name, value in rows), ")",
+        ]))
+        text_pages.append(" ".join([title, "Instrument Reading", *(f"{name} {value}" for name, value in rows)]))
+    sources = {
+        "tex": TEX_HEADER + r"\begin{document}" + "\n" + "\n\\newpage\n".join(tex_pages) + "\n\\end{document}\n",
+        "typ": TYP_HEADER + "\n#pagebreak()\n".join(typ_pages) + "\n",
+    }
+    return sources, "\f".join(text_pages), []
+
+
 def fixture(case):
+    if case == "register":
+        return register()
     if case == "brief":
         title, subtitle = "Harbor service bulletin", "Saturday crossing schedule"
         items = ("Board at the south pier before the morning crossing.",
@@ -113,9 +141,15 @@ def validate(pdf, expected, links, poppler):
     size = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+) pts", info, re.M)
     if not pages or not size or any(abs(float(v) - want) > 1 for v, want in zip(size.groups(), (595.28, 841.89))):
         raise RuntimeError("Expected an A4 PDF with a readable page tree")
-    extracted = run([poppler["pdftotext"], "-enc", "UTF-8", "-nopgbrk", str(pdf), "-"])
-    if normalized(extracted) != expected:
-        raise RuntimeError("Extracted PDF text differs from the complete fixture in reading order")
+    if isinstance(expected, list):
+        extracted = run([poppler["pdftotext"], "-layout", "-enc", "UTF-8", str(pdf), "-"])
+        actual = [normalized(page) for page in extracted.removesuffix("\f").split("\f")]
+        if int(pages[1]) != len(expected) or actual != expected:
+            raise RuntimeError("Table content or page order differs from the fixture")
+    else:
+        extracted = run([poppler["pdftotext"], "-enc", "UTF-8", "-nopgbrk", str(pdf), "-"])
+        if normalized(extracted) != expected:
+            raise RuntimeError("Extracted PDF text differs from the complete fixture in reading order")
     if links:
         rows = run([poppler["pdfinfo"], "-url", str(pdf)]).splitlines()
         actual = {row.split()[-1] for row in rows if re.match(r"^\s*\d+\s", row)}
@@ -150,6 +184,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engines", nargs="+", choices=COMMANDS, default=list(COMMANDS))
     parser.add_argument("--rahul-tex", type=Path, default=ROOT / "target/release/rahul-tex")
+    parser.add_argument("--compiler-commit", help="record the full Git SHA used to build the measured Rahul TeX binary")
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--warmups", type=int, default=3)
     parser.add_argument("--json", type=Path, help="save environment, input hashes and raw timed samples")
@@ -157,6 +192,8 @@ def main():
     args = parser.parse_args()
     if args.runs < 1 or args.warmups < 0 or len(set(args.engines)) != len(args.engines):
         parser.error("use positive runs, nonnegative warmups and distinct engines")
+    if args.compiler_commit and ("rahul-tex" not in args.engines or not re.fullmatch(r"[0-9a-f]{40}", args.compiler_commit)):
+        parser.error("--compiler-commit needs a full lowercase Git SHA and the rahul-tex engine")
     if args.write_inputs:
         args.write_inputs.mkdir(parents=True, exist_ok=True)
         for name in CASES:
@@ -178,12 +215,15 @@ def main():
         "cases": {},
     }
     if "rahul-tex" in binaries:
+        report["rahul_tex_binary_bytes"] = Path(binaries["rahul-tex"]).stat().st_size
+        if args.compiler_commit:
+            report["rahul_tex_compiler_commit"] = args.compiler_commit
         report["rahul_tex_binary_sha256"] = hashlib.sha256(Path(binaries["rahul-tex"]).read_bytes()).hexdigest()
     print("fixture  engine      median_ms    p90_ms   pages    pdf_bytes", flush=True)
     with tempfile.TemporaryDirectory(prefix="rahul-tex-bench-") as parent:
         for case in CASES:
             sources, text, links = fixture(case)
-            expected = normalized(text)
+            expected = [normalized(page) for page in text.split("\f")] if "\f" in text else normalized(text)
             samples = {e: [] for e in binaries}
             for round_no in range(-args.warmups, args.runs):
                 offset = round_no % len(args.engines)

@@ -1,63 +1,59 @@
 # Rahul TeX
 
-Rahul TeX is a standalone Rust CLI that compiles a small subset of LaTeX to selectable-text PDFs. Both `.tex` and `.rv` use the same compiler. The CLI runs offline. The executable includes its fonts, compression and graphics readers.
+Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone Rust CLI from a terminal, or use it in VS Code for linting and side-by-side preview. Both `.tex` and `.rv` contain ordinary LaTeX and use the same compiler. The executable includes its fonts and graphics readers and builds supported documents offline.
 
 ## Build and run
 
-The project pins Rust 1.100.1 in `rust-toolchain.toml`. With rustup installed, run the following from the repository root. Install the pinned toolchain once before building offline.
+Rahul TeX is in development. Build the CLI from source using Git and rustup. Run these commands in a terminal.
 
 ```sh
+git clone https://github.com/rahul2999/rahul-tex.git
+cd rahul-tex
 rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-cargo build --release --locked --offline
-./target/release/rahul-tex build examples/hello.tex
-./target/release/rahul-tex build examples/hello.rv
+cargo install --path . --locked --offline
+rahul-tex build examples/hello.tex
 ```
 
-Cargo uses the committed lockfile and vendored dependencies, so these commands work on a fresh checkout without a network connection.
+The last command prints `examples/hello.pdf`. Open it in any PDF viewer. Building [hello.rv](examples/hello.rv) produces the same PDF. Cargo installs the executable in its bin directory. With rustup’s defaults this is `~/.cargo/bin` on macOS and Linux or `%USERPROFILE%\.cargo\bin` on Windows. Add that directory to PATH if the shell cannot find `rahul-tex`.
 
-Each command writes `examples/hello.pdf`. Pass another source path to write a PDF beside that file. Build errors go to standard error and return a nonzero exit code. A failed build preserves the previous PDF. For a nested main file with shared inputs higher in the project, use `rahul-tex build --project-root . edition/main.tex` from the project root.
+To run from a checkout, use `cargo build --release --locked --offline`. The executable is `target/release/rahul-tex` on macOS and Linux or `target\release\rahul-tex.exe` on Windows. The repository vendors the Rust dependencies. Installing the pinned toolchain is a one-time prerequisite for offline builds.
+
+## Build or check a project
+
+| Task | Command |
+| --- | --- |
+| Write a PDF beside the main source | `rahul-tex build main.rv` |
+| Check saved source, references and page layout | `rahul-tex check main.tex` |
+| Build a nested entry point using shared files under the current directory | `rahul-tex build --project-root . edition/main.tex` |
+| Read machine-readable diagnostics | `rahul-tex check --json main.tex` |
+| Show the version, command syntax or bundled asset licenses | `rahul-tex --version`, `rahul-tex --help`, `rahul-tex --licenses` |
+
+Point the CLI at the document containing `\documentclass`. A build replaces the sibling PDF only after successful compilation. A failed build preserves the last successful output. For automation, exit codes are `0` for success, `1` for compilation or I/O failure, and `2` for invalid invocation. [Diagnostic fields and project paths](docs/compatibility.md#checking-documents-and-reading-diagnostics)
 
 ## VS Code
 
-Install the Rahul TeX VSIX in desktop VS Code 1.149 or later. Put the local CLI on PATH or set `rahulTex.executablePath` to its absolute path. Open a `.tex` or `.rv` file and run **Rahul TeX: Build and Preview** to open the PDF beside your source.
+Install the extension from a VSIX in desktop VS Code, then open the folder containing your source. Run **Rahul TeX: Build and Preview** to show the PDF beside the editor. The extension highlights LaTeX, checks syntax as you type, and sends compiler diagnostics to Problems on save. Use **Rahul TeX: Select Main Document** when editing included chapters. The extension uses the CLI on the extension host’s PATH or the executable set in `rahulTex.executablePath`. [Build the VSIX, install it and configure the editor](editors/vscode/README.md)
 
-Both formats use LaTeX syntax highlighting. Live checks flag unmatched braces and environments. On save, compiler diagnostics appear in Problems, including errors in chapters and bibliography files. Use **Rahul TeX: Select Main Document** to set the entry point in a multi-file workspace. [Extension setup and settings](editors/vscode/README.md)
+## Document compatibility
 
-To check a document from the terminal, run `rahul-tex check examples/hello.rv`. Both `check` and `build` accept `--json` for editor and script integration. [CLI result format](docs/compatibility.md#checking-documents-and-reading-diagnostics)
+Rahul TeX implements a defined subset of LaTeX. The following sources are small enough to try before building a larger project.
 
-## Supported LaTeX
-
-Use the same source syntax in `.tex` and `.rv` files. The [compatibility guide](docs/compatibility.md) includes buildable examples for articles, books, reports, research papers, CVs, letters, slides, tables, and documents with raster or vector graphics.
-
-| Feature | Supported syntax |
+| Document | Features exercised |
 | --- | --- |
-| Article setup | `article` with `10pt`, `11pt`, or `12pt` and `a4paper` or `letterpaper`. The default is 12 pt on US Letter. Set paper size, orientation and margins with `\geometry{a5paper,landscape,margin=15mm}`. Switch margins for later pages with `\newgeometry` and return to the preamble layout with `\restoregeometry`. |
-| Text | Blank-line paragraphs, explicit line breaks, numbered and unnumbered sections, bold, italic, scoped emphasis, monospace, scoped size changes, printable ASCII, common accented Latin letters, and typographic quotes and dashes. |
-| Layout | Bulleted and numbered lists, `\setlist[itemize]` spacing and margins, `\setstretch`, `\vspace`, `\vspace*`, named vertical skips, `\\[length]`, `\hrule`, and `\hfill`. Two top-aligned minipages separated by `\hfill` can share a row when their fractions of `\textwidth` fit. |
-| Reports and papers | Contents pages, figure and table lists, captions, footnotes, appendices and Roman page numbers. The native `IEEEtran` conference layout supports a full-width title and two text columns. |
-| Tables and listings | Wrap text in paragraph or flexible-width columns, span cells, or repeat headers and footers in a `longtable`. Print literal text and Java listings locally with `minted`. |
-| Graphics | Size and rotate PNG, JPEG, SVG and PDF graphics with `\includegraphics[width=90pt,angle=90]{signal.jpg}`. Use `\rotatebox[origin=c]{25}{inbound}` for an inline label or wrap a `tabular` to turn the whole table. Select a PDF page with `page=2`. [Vector graphics example](tests/fixtures/documents/vectors.tex) |
-| Macros | Preamble `\newcommand` definitions with up to nine required braced arguments, including nested calls. |
-| Links | `\href{target}{label}` for HTTP, HTTPS, email, and telephone links. `\url` prints a literal URL and makes it clickable with `hyperref`. `\nolinkurl` prints it without a link. Package options and `\hypersetup` set PDF title, author and link colors. |
-| Color | `\definecolor`, `\colorlet`, `\textcolor` and scoped `\color` support named colors, mixes, HTML, RGB, rgb, gray and cmyk. |
-| Math | Inline `$...$` or `\(...\)` and display `\[...\]` support letters, digits, parentheses, basic arithmetic, superscripts and subscripts, stacked fractions (`\frac`) and roots (`\sqrt{x}` or `\sqrt[n]{x}`), including inside matrices. Use `align` for numbered rows with `&` alignment points and `\eqref` to reference them. |
-| Citations | `\cite` and `\nocite` read from project-local `.bib` files with `\bibliography`. Built-in `plain` and `unsrt` provide numeric references. The native `apalike` subset supports author–year labels and `\citep` with `natbib`. `\bibliographystyle{parts/field-order}` runs a project-local `.bst` program to format and label entries. |
+| [Report](tests/fixtures/documents/report.tex) | Chapters, included files and references |
+| [Research paper](tests/fixtures/documents/research.tex) | Aligned equations, fractions, roots and a local bibliography |
+| [Tables and packages](tests/fixtures/documents/packages.tex) | Column rules, color, paper geometry and graphics |
+| [Vector graphics](tests/fixtures/documents/vectors.tex) | SVG artwork and selected pages from a PDF |
+| [Letter](tests/fixtures/documents/letter.tex) and [slides](tests/fixtures/documents/slides.tex) | Address and signature layout, title pages and frames |
 
-The compiler implements these features directly. It accepts declarations for `amsmath` (equations and matrices), `booktabs` (table rules), `graphicx` (graphics and rotated boxes), `color`, `xcolor`, `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8 or Latin-1), `lmodern`, `fontawesome5`, and `pdfpages`. Reports, books, and documents that load `lmodern` embed a subset of each Latin Modern face containing the glyphs used across the document. It compresses the font and page streams when this reduces their size. Other articles use standard PDF fonts. The compiler chooses line breaks across each paragraph using adjustable word spacing. It tries whole words first and uses bundled US English hyphenation patterns when needed. Vertical layout accounts for glyph heights, descenders, and signed skips. The four supported Font Awesome icons render as vector artwork. Place a compatible `.sty` beside the main document or in a project subdirectory and load it by name, for example `\usepackage{amsmath,parts/survey-math}`. Packages can define commands, declare options and load dependencies. The [package example](tests/fixtures/documents/packages.tex) combines trimmed table rules, a custom math operator, proportional image scaling and a clickable URL. The [matrix example](tests/fixtures/documents/matrix.tex) exercises a local package and bibliography style together. Arbitrary TeX packages, full-page document insertion and general Unicode typesetting are outside the current subset.
+Local style files can define macros and process options using supported commands. Documents that rely on custom classes, general TeX programming, unrestricted package execution or multilingual shaping can exceed the current implementation. [Supported features, examples and known gaps](docs/compatibility.md)
 
-Use `\input` and `\include` for multi-file projects. Numbered headings and list items can be labeled and referenced in the same build. Inline `thebibliography` entries also work. The [research paper example](tests/fixtures/documents/research.tex) combines a forward equation reference with citations from its [bibliography](tests/fixtures/documents/parts/sources.bib).
+## Project resources
 
-Run `cargo test --locked --offline` to check both input formats and the PDF output.
+- [Benchmarks](benchmarks/README.md) report end-to-end build times, PDF sizes, tool versions and raw samples.
+- [Tests](tests/README.md) explain how to check the positions of elements in the emitted PDF.
+- [Contributing](CONTRIBUTING.md) covers development setup, verification and pull requests.
+- [Design and roadmap](docs/design.md), [release procedure](docs/releases.md) and [changelog](CHANGELOG.md) describe project direction and distribution.
+- [Security policy](SECURITY.md) explains how to report a vulnerability privately.
 
-## Explore the repository
-
-- [Example document](examples/hello.rv) shows what a Rahul TeX source file looks like.
-- [Design](docs/design.md) defines what ships first and what follows, including Overleaf ZIP import, GitHub integration, diagnostics, and platform support.
-- [Compiler benchmarks](benchmarks/README.md) compares build time and PDF size on reproducible inputs.
-- [Test plan](tests/README.md) covers the core workflows.
-- [Release guide](docs/releases.md) describes tag-triggered builds.
-- [Contributing](CONTRIBUTING.md) describes how to propose and submit changes.
-- [Security policy](SECURITY.md) explains how to report vulnerabilities privately.
-- [Changelog](CHANGELOG.md) tracks user-visible changes.
-
-Rahul TeX code is licensed under the [MIT License](LICENSE). Run `rahul-tex --licenses` for the bundled font, icon, hyphenation and library notices.
+Rahul TeX code is available under the [MIT License](LICENSE). Run `rahul-tex --licenses` for bundled font, icon, hyphenation and library notices.
