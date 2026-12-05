@@ -1,11 +1,36 @@
 # Test plan
 
-Use these checks as the editor and compiler integration land. Run the first-launch flow on a clean account or Mac so an installed TeX distribution and a warm package cache cannot hide setup problems.
+## First-release CLI
 
 | Scenario | Expected result |
 | --- | --- |
-| Open and compile the [example](../examples/hello.rv) | A PDF appears in the preview and alongside the source. |
-| Open and compile the same contents as `hello.tex` | The PDF builds and a regular save retains the `.tex` extension. |
-| Compile a source with a relative `\input` or image path | The compiler resolves the dependency from the source directory. |
-| Introduce a LaTeX error after a successful build | The compiler reports the error location and the last successful PDF stays visible and unchanged on disk. |
-| Save a `.rv` document as `.tex` | The file keeps its LaTeX contents and opens in standard LaTeX tooling. |
+| Build the [example](../examples/hello.rv) and the same source saved as `hello.tex` | Both commands succeed and write a readable PDF beside their respective sources. |
+| Build from another directory with spaces and non-ASCII characters in the source and output paths | The CLI resolves relative inputs and images from the source directory and writes the PDF to the requested output directory. |
+| Break an included chapter after a successful build | The CLI exits nonzero, reports the included file and line when available, and leaves the previous PDF byte-for-byte unchanged. |
+| Build with `--json` | Standard output contains one valid result on success and on failure. Progress and compiler logs go to standard error. |
+| Exercise missing compiler, project file, font, package, and unwritable output cases | Each failure shows the relevant category and an actionable message when the cause is known. |
+| Run `doctor` and exercise cold and warm caches with `--offline` | The diagnostic command reports local setup without network access. Offline builds succeed with a prepared cache and explain missing resources with an empty cache. |
+
+## Overleaf ZIP import
+
+| Scenario | Expected result |
+| --- | --- |
+| Import a source ZIP with chapters, an image, a bibliography, and a custom TeX file | Extraction preserves file contents and relative paths. Building the main file produces a readable PDF with resolved citations and images. |
+| Import a project with multiple possible main documents | The CLI lists candidates and leaves selection to the user. |
+| Attempt to import an invalid ZIP, an unsafe path, a symlink, conflicting names, or an archive over the limits | Import reports failure and publishes no partial project or files outside the destination. |
+| Import into an existing location | Import reports that the destination exists and preserves its contents. |
+
+## VS Code extension
+
+| Scenario | Expected result |
+| --- | --- |
+| Run **Rahul TeX: Build and Preview** on a saved `.tex` or `.rv` source | The extension runs the CLI and opens or refreshes the PDF preview. |
+| Build from an included chapter or with unsaved edits | The selected main file builds. Unsaved edits are saved first, and canceling the save stops the build. |
+| Build after introducing a LaTeX error in an included chapter | Problems shows the CLI diagnostic and the last successful PDF stays visible with a stale indicator. |
+| Invoke the command without the CLI installed or in a restricted workspace | The extension explains why a build cannot start and how to resolve it. |
+
+## GitHub and release checks
+
+- Before publishing, exercise the example build and artifact steps in release CI with the packaged release candidate and its checksum. After publishing, run the documented workflow in a test repository against the pinned public release on a push and a fork pull request without repository secrets. Verify the PDF artifact and confirm that a broken build fails the check.
+- Run CLI tests and clean-install smoke tests for the packaged binaries on macOS arm64 and x64, Linux x64, and Windows x64. Install the VSIX in desktop VS Code on macOS, Linux, and Windows and exercise build, preview, and failure recovery. Record the combinations actually tested.
+- Use the same representative ZIP fixture for the terminal, VS Code, and CI acceptance checks. Keep routine tests independent of live package downloads where practical.
