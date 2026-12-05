@@ -517,6 +517,18 @@ fn document_fixtures_compile_identically_as_tex_and_rv() {
             2,
             &["See section 1.1.", "The reading at West pier was stable."],
         ),
+        (
+            "research",
+            1,
+            &[
+                "equation \\(2\\)",
+                "method of [2, 1].",
+                "Dana Avery.",
+                "Mira Zhou.",
+                "Reading the tide",
+                "Harbor Press, 2022.",
+            ],
+        ),
         ("book", 3, &["Chapter 2", "The route began in chapter 1."]),
         (
             "letter",
@@ -697,4 +709,204 @@ fn malformed_image_preserves_the_last_build() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("badge.png"));
     assert_eq!(fs::read(project.0.join("image.pdf")).unwrap(), previous);
+}
+
+#[test]
+fn align_rows_share_columns_and_fraction_rule_separates_its_operands() {
+    let project = Project::new();
+    let source = r"\documentclass{article}\usepackage{amsmath}
+\begin{document}
+See \eqref{last}.
+\begin{align}
+a &= \frac{N}{D} \label{first}\\
+long &= \sqrt{H} \notag\\
+x &= \frac{\sqrt{V}}{W} \label{last}
+\end{align}
+\end{document}";
+    let result = project.build("geometry.rv", source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("geometry.pdf");
+    assert!(pdf.contains(r"(See \(2\).) Tj"));
+    let equations: Vec<_> = pdf
+        .lines()
+        .filter_map(|s| {
+            s.strip_suffix(" Tm ( = ) Tj ET")?
+                .rsplit_once(" 1 0 0 1 ")
+                .map(|(_, xy)| xy.split_whitespace().next().unwrap())
+        })
+        .collect();
+    assert_eq!(equations.len(), 3);
+    assert!(equations.iter().all(|x| *x == equations[0]));
+    let numerator = text_origin(&pdf, "N");
+    let denominator = text_origin(&pdf, "D");
+    let tag1 = text_origin(&pdf, r"\(1\)");
+    let tag2 = text_origin(&pdf, r"\(2\)");
+    assert_eq!(tag1.0, tag2.0);
+    assert!(tag1.1 > text_origin(&pdf, "H").1 && text_origin(&pdf, "H").1 > tag2.1);
+    let (start, end) = pdf
+        .lines()
+        .find_map(|s| {
+            let parts: Vec<_> = s.split_ascii_whitespace().collect();
+            if parts.len() != 11 || parts[2] != "w" || parts[5] != "m" {
+                return None;
+            }
+            let y: f64 = parts[4].parse().ok()?;
+            (y > denominator.1 && y < numerator.1).then(|| {
+                (
+                    parts[3].parse::<f64>().unwrap(),
+                    parts[6].parse::<f64>().unwrap(),
+                )
+            })
+        })
+        .expect("fraction bar between numerator and denominator");
+    assert!(start < numerator.0 && end > denominator.0);
+    assert_eq!(pdf.matches("/Subtype /Type3").count(), 1);
+    assert_eq!(pdf.matches("<52> <221A>").count(), 1);
+}
+
+#[test]
+fn grouped_math_supports_nested_scripts_roots_and_starred_alignments() {
+    let project = Project::new();
+    let source = r"\documentclass{article}\usepackage{amsmath}
+\begin{document}
+\(x_i^2=\frac{-b\pm\sqrt{b^2-4ac}}{2a}\)
+\[\begin{aligned}a&=b\\c&=d\end{aligned}\]
+\begin{align*}e&=f\\g&=h\end{align*}
+\begin{equation}Q=1\label{q}\end{equation}
+Number \eqref{q}.
+\end{document}";
+    let result = project.build("math.tex", source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("math.pdf");
+    assert!(pdf.contains(r"(Number \(1\).)"));
+    assert!(pdf.contains(r"\261"));
+    assert!(text_origin(&pdf, "i").1 < text_origin(&pdf, "x").1);
+    assert!(text_origin(&pdf, "2").1 > text_origin(&pdf, "x").1);
+}
+
+#[test]
+fn databases_resolve_late_citations_multifile_order_and_nocite() {
+    let project = Project::new();
+    fs::write(
+        project.0.join("alpha.bib"),
+        r#"@string{press = "South" # " Press"}
+@book{hill, author={Hill, Jane}, title={Maps for {A} Pier}, publisher=press, year=2022}
+@misc{north, title="North mark",month=jan,year=2019}"#,
+    )
+    .unwrap();
+    fs::write(
+        project.0.join("zulu.bib"),
+        r#"@article(zee,author="Zee, Alex",title={Wind log},journal={Charts},year=2024)"#,
+    )
+    .unwrap();
+    let body = r"\documentclass{article}
+\bibliographystyle{unsrt}
+\begin{document}
+Visit \cite[p. 4]{zee}.
+\bibliography{alpha,zulu.bib}
+Then \cite{hill,zee}.\nocite{*}
+\end{document}";
+    let result = project.build("refs.rv", body);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("refs.pdf");
+    assert!(pdf.contains("Visit [1, p. 4]."));
+    assert!(pdf.contains("Then [2, 1]."));
+    assert!(pdf.find("Alex Zee.").unwrap() < pdf.find("Jane Hill.").unwrap());
+    assert!(pdf.contains("South Press, 2022.") && pdf.contains("January 2019."));
+    assert_eq!(pdf.matches("Wind log").count(), 1);
+}
+
+#[test]
+fn bad_math_and_databases_report_errors_without_replacing_the_pdf() {
+    let project = Project::new();
+    let wrap = |body: &str| {
+        format!(
+            r"\documentclass{{article}}\usepackage{{amsmath}}\begin{{document}}{body}\end{{document}}"
+        )
+    };
+    assert!(project
+        .build("saved.tex", &wrap("Working."))
+        .status
+        .success());
+    let previous = fs::read(project.0.join("saved.pdf")).unwrap();
+    fs::write(
+        project.0.join("bad.bib"),
+        "@book{a,title={One}}\n@book{a,title={Two}}",
+    )
+    .unwrap();
+    for (body, error) in [
+        (r"\[\frac{1}\]", "math token"),
+        (r"\(\sqrt{x\)", "math token"),
+        (r"\begin{align}a&=b\end{equation}", "expected end of align"),
+        (
+            r"\begin{equation}x^2^3\end{equation}",
+            "duplicate math script",
+        ),
+        (
+            r"\begin{align}x&=1\label{x}\notag\end{align}",
+            "unnumbered equation",
+        ),
+        (
+            r"\bibliographystyle{custom}\bibliography{bad}",
+            "unsupported bibliography style",
+        ),
+        (
+            r"\cite{a}\bibliography{bad}",
+            "bad.bib:2:1: duplicate bibliography key a",
+        ),
+        (r"\cite{x}\bibliography{absent}", "absent.bib"),
+    ] {
+        let result = project.build("saved.tex", &wrap(body));
+        let diagnostic = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && diagnostic.contains(error),
+            "{diagnostic}"
+        );
+        assert_eq!(fs::read(project.0.join("saved.pdf")).unwrap(), previous);
+    }
+    fs::write(project.0.join("bad.bib"), "@book{a,title={Open}").unwrap();
+    let result = project.build("saved.tex", &wrap(r"\cite{a}\bibliography{bad}"));
+    assert!(
+        !result.status.success() && String::from_utf8_lossy(&result.stderr).contains("bad.bib:")
+    );
+    assert_eq!(fs::read(project.0.join("saved.pdf")).unwrap(), previous);
+}
+
+#[test]
+fn bibliography_preserves_group_authors_and_formats_multiline_names() {
+    let project = Project::new();
+    fs::write(
+        project.0.join("names.bib"),
+        r"@book{atlas,
+  editor={Hill, Jane
+          and   {Maps and Charts, Ltd.}}, title={Atlas}, year=2025}
+@misc{guide, author={West, Jr., Alex}, title={Guide}}",
+    )
+    .unwrap();
+    let result = project.build(
+        "authors.tex",
+        r"\documentclass{article}\begin{document}
+See \cite{guide,atlas}.\bibliography{names}\end{document}",
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("authors.pdf");
+    assert!(pdf.contains("See [2, 1]."));
+    assert!(pdf.contains("Jane Hill and Maps and Charts, Ltd., editors."));
+    assert!(pdf.contains("Alex West, Jr."));
 }

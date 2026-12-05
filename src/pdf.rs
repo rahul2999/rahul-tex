@@ -17,6 +17,7 @@ fn literal(s: &str) -> String {
             }
             '’' => escaped.push_str("\\222"),
             '•' => escaped.push_str("\\225"),
+            '±' => escaped.push_str("\\261"),
             '≥' => escaped.push_str("\\263"),
             _ => escaped.push(c),
         }
@@ -48,6 +49,13 @@ fn content(page: &Page, a: &Article) -> String {
     for m in page {
         let (x, y) = (m.x, m.y);
         match &m.mark {
+            Mark::Radical { size, .. } => {
+                writeln!(
+                    stream,
+                    "BT /Radical {size:.3} Tf 1 0 0 1 {x:.3} {y:.3} Tm (R) Tj ET"
+                )
+                .unwrap();
+            }
             Mark::Image { id, width, height } => {
                 writeln!(
                     stream,
@@ -149,6 +157,19 @@ fn embed_font(objects: &mut Vec<Vec<u8>>, font: &Font, codes: &BTreeSet<u8>) -> 
     objects.len()
 }
 
+// A scalable, searchable radical. Its upper horizontal joins the rule over the
+// radicand at 0.91 em, independently of fonts installed on the PDF viewer.
+fn radical_font(objects: &mut Vec<Vec<u8>>) -> usize {
+    let glyph = b"550 0 0 -25 562 932 d1\n18 420 m 128 485 l 240 65 l 478 930 l 550 930 l 550 890 l 507 890 l 251 -20 l 212 -20 l 101 436 l 35 396 l h f";
+    objects.push(stream_object(glyph, ""));
+    let program = objects.len();
+    let cmap = b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /RahulTeXRadical def /CMapType 2 def\n1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfchar <52> <221A> endbfchar\nendcmap CMapName currentdict /CMap defineresource pop end end";
+    objects.push(stream_object(cmap, ""));
+    let mapping = objects.len();
+    objects.push(format!("<< /Type /Font /Subtype /Type3 /FontBBox [0 -25 562 932] /FontMatrix [0.001 0 0 0.001 0 0] /Resources << >> /FirstChar 82 /LastChar 82 /Widths [550] /Encoding << /Type /Encoding /Differences [82 /radical] >> /CharProcs << /radical {program} 0 R >> /ToUnicode {mapping} 0 R >>").into_bytes());
+    objects.len()
+}
+
 pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     let mut objects = vec![b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(), Vec::new()];
     // The supported Symbol operator uses a non-Unicode PDF character code.
@@ -168,7 +189,11 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     let mut resources = String::new();
     let mut embedded = BTreeMap::new();
     let mut uses_icons = false;
+    let mut uses_radical = false;
     for mark in pages.iter().flatten() {
+        if matches!(mark.mark, Mark::Radical { .. }) {
+            uses_radical = true;
+        }
         if let Mark::Text { style, text, .. } = &mark.mark {
             if text.chars().next().is_some_and(icon) {
                 uses_icons = true;
@@ -203,6 +228,9 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
             format!("<< /Type /Font /Subtype /Type1 /BaseFont /{font} {encoding} >>").into_bytes(),
         );
         write!(resources, " /F{} {} 0 R", i + 1, objects.len()).unwrap();
+    }
+    if uses_radical {
+        write!(resources, " /Radical {} 0 R", radical_font(&mut objects)).unwrap();
     }
     for (resource, (font, codes)) in embedded {
         write!(

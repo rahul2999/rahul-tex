@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unicodedata
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "documents"
@@ -16,6 +17,10 @@ PAGES = {
     "article": [["Coastal survey", "Field team", "1 Stations", "The next visit is in section 1.1.",
                  "1.1 Route", "1. North pier", "(a) West lamp", "2. South pier",
                  "Revisit item 1a in section 1."]],
+    "research": [["Harbor measurements", "equation (2)", "method of [2, 1].",
+                  "The inline correction", "decreases with sample size.", "Equation (1)",
+                  "References", "[1]", "Dana Avery.", "Station calibration.", "Coastal Methods",
+                  "[2]", "Mira Zhou.", "Reading the tide.", "Harbor Press, 2022."]],
     "report": [["Chapter 1", "Water levels", "See section 1.1."],
                ["1.1 Results", "The reading at West pier was stable."]],
     "book": [["Chapter 1", "First crossing", "The ferry sailed."], [],
@@ -46,6 +51,31 @@ def normalize(text):
     return "".join(unicodedata.normalize("NFKC", text).split())
 
 
+def verify_equations(work, pdf):
+    xml = ElementTree.fromstring(run(["pdftotext", "-bbox", pdf, "-"], work))
+    positions = {}
+    for word in xml.iterfind(".//{*}word"):
+        x = (float(word.get("xMin")) + float(word.get("xMax"))) / 2
+        y = (float(word.get("yMin")) + float(word.get("yMax"))) / 2
+        positions.setdefault(word.text, []).append((x, y))
+
+    signs = sorted(positions.get("=", []), key=lambda point: point[1])
+    if len(signs) != 2 or abs(signs[0][0] - signs[1][0]) > 0.5:
+        raise ValueError("expected two rows aligned at the equals sign")
+    for row, ((x, y), numerator, denominator) in enumerate(zip(signs, "AC", "BD"), 1):
+        tags = positions.get(f"({row})", [])
+        if not any(tx > x and abs(ty - y) < 2 for tx, ty in tags):
+            raise ValueError(f"missing number beside equation {row}")
+        tops, bottoms = positions.get(numerator, []), positions.get(denominator, [])
+        if len(tops) != 1 or len(bottoms) != 1:
+            raise ValueError(f"missing fraction in equation {row}")
+        (top_x, top_y), (bottom_x, bottom_y) = tops[0], bottoms[0]
+        if abs(top_x - bottom_x) > 1 or not (top_y < y < bottom_y):
+            raise ValueError(f"fraction in equation {row} is not vertically stacked")
+    if "√" not in positions:
+        raise ValueError("missing square root")
+
+
 def verify(work, case):
     pdf = "main.pdf"
     raw = run(["pdftotext", "-layout", pdf, "-"], work)
@@ -58,6 +88,10 @@ def verify(work, case):
             _, separator, body = body.partition(normalize(phrase))
             if not separator:
                 raise ValueError(f"missing or misplaced on page {number}: {phrase!r}")
+    if case == "research":
+        verify_equations(work, pdf)
+        if normalize("Unused record") in normalize(raw):
+            raise ValueError("uncited bibliography entry was printed")
     if case == "slides":
         info = run(["pdfinfo", pdf], work)
         size = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+) pts", info, re.M)
@@ -79,13 +113,16 @@ def check(engine, case, binary):
         shutil.copyfile(FIXTURES / f"{case}.tex", work / "main.tex")
         if case == "template":
             shutil.copyfile(FIXTURES / "field-notes.sty", work / "field-notes.sty")
-        if case in ("report", "graphics"):
+        if case in ("report", "graphics", "research"):
             shutil.copytree(FIXTURES / "parts", work / "parts")
         if engine == "rahul-tex":
             run([binary, "build", "main.tex"], work)
         elif engine == "pdflatex":
             args = [engine, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "main.tex"]
             run(args, work)
+            if case == "research":
+                run(["bibtex", "main"], work)
+                run(args, work)
             run(args, work)  # Resolve forward references and citations.
         else:
             run([engine, "--only-cached", "--untrusted", "main.tex"], work)

@@ -1,4 +1,5 @@
 mod article;
+mod bibliography;
 mod fonts;
 mod graphics;
 mod hyphenation;
