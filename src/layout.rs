@@ -809,6 +809,7 @@ fn rows_for_aligned(
     centered: bool,
 ) -> Result<Vec<Row>, &'static str> {
     let mut heading_start = None;
+    let mut heading_before_text = None;
     let mut rows = vec![];
     let mut i = 0;
     while i < blocks.len() {
@@ -880,6 +881,9 @@ fn rows_for_aligned(
                 };
                 rows.push(Row::Gap(gap));
                 if let Some(start) = heading_start.take() {
+                    if matches!(blocks.get(i + 1), Some(Block::Text(..))) {
+                        heading_before_text = Some(start);
+                    }
                     let count = rows.len() - start - 1;
                     if let Row::Heading { lines, .. } = &mut rows[start] {
                         *lines = count;
@@ -1015,6 +1019,14 @@ fn rows_for_aligned(
                     }
                 } else {
                     wrap(gs, x, width, false, &mut rows)?;
+                }
+                if let Some(index) = heading_before_text.take() {
+                    if rows.len() - start >= 2 {
+                        if let Row::Heading { lines, .. } = &mut rows[index] {
+                            // Keep the first pair of lines of a paragraph after a heading.
+                            *lines += 1;
+                        }
+                    }
                 }
                 for row in &mut rows[start..] {
                     if let Row::Ink { line_size, .. } = row {
@@ -1403,7 +1415,7 @@ fn paginate(a: &Article) -> Result<(Vec<Page>, Vec<String>), &'static str> {
     Ok((pages, labels))
 }
 
-// Keep a section heading with the first following line or unsplittable box.
+// Measure the heading together with the opening lines or box that follows it.
 fn heading_fits(
     mut cursor: Cursor,
     rows: &[Row],

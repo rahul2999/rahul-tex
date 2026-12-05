@@ -2163,6 +2163,27 @@ fn headings_stay_with_text_and_longtables_use_the_space_left_on_a_page() {
             && pages[1].contains("Landmarks")
             && pages[1].contains("Following.")
     );
+    // Vary the remaining height so that the heading, or only one line after
+    // the heading, would fit at the bottom of the opening page.
+    for gap in (38..104).step_by(4) {
+        let source = format!(
+            r"\documentclass[10pt,letterpaper]{{article}}
+\usepackage[left=3.5in,right=3.5in,top=4.5in,bottom=4.5in]{{geometry}}
+\begin{{document}}Opening\par\vspace{{{gap}pt}}\section*{{Landmarks}}
+\texttt{{AAAAAAAAAAAA BBBBBBBBBBBB CCCCCCCCCCCC}}\end{{document}}"
+        );
+        assert!(p.build("marks.tex", &source).status.success());
+        let pdf = p.pdf("marks.pdf");
+        let pages = text_pages(&pdf);
+        let heading = pages
+            .iter()
+            .find(|page| page.contains("Landmarks"))
+            .unwrap();
+        assert!(
+            heading.contains("AAAAAAAAAAAA") && heading.contains("BBBBBBBBBBBB"),
+            "gap {gap}"
+        );
+    }
     let rows: String = (0..36).map(|i| format!("Layer {i}\\\\\n")).collect();
     let table = format!(
         r"\documentclass[10pt,letterpaper]{{article}}\usepackage{{longtable}}
