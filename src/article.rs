@@ -62,6 +62,8 @@ pub struct Article {
     pub size: f64,
     pub latin_modern: bool,
     pub stretch: f64,
+    pub table_stretch: f64,
+    pub table_extra: f64,
     pub item_gap: f64,
     pub list_gap: f64,
     pub list_indent: f64,
@@ -118,6 +120,8 @@ impl Default for Article {
             size: 12.,
             latin_modern: false,
             stretch: 1.,
+            table_stretch: 1.,
+            table_extra: 0.,
             item_gap: 3.,
             list_gap: 4.,
             list_indent: 16.,
@@ -208,6 +212,42 @@ impl Macro {
 }
 
 impl Article {
+    pub fn set_length(&mut self, name: &str, value: &str, em: f64, at: usize) -> Result<()> {
+        match name {
+            r"\extrarowheight" => self.table_extra = dimension(value, em, at)?,
+            r"\parindent" => {
+                if dimension(value, em, at)? != 0. {
+                    return Err(Error::new(
+                        at,
+                        "only zero paragraph indentation is supported",
+                    ));
+                }
+            }
+            _ => return Err(Error::new(at, "unsupported length register")),
+        }
+        Ok(())
+    }
+
+    pub fn renew_layout_command(
+        &mut self,
+        name: &str,
+        input: &mut Input,
+        at: usize,
+    ) -> Result<bool> {
+        match name {
+            r"\contentsname" => self.contents_name = input.argument()?,
+            r"\arraystretch" => {
+                self.table_stretch = input
+                    .argument()?
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite() && *n > 0. && *n <= 10.)
+                    .ok_or_else(|| Error::new(at, "invalid arraystretch"))?
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
     pub fn paragraph_gap(&self) -> f64 {
         if self.parskip {
             0.5 * crate::layout::baseline_skip(self.font_size(r"\normalsize"))
@@ -507,13 +547,10 @@ impl Article {
                         }
                     }
                 }
-                "\\setlength" if i.argument()? == "\\parindent" => {
-                    if dimension(&i.argument()?, self.size, t.at)? != 0. {
-                        return Err(Error::new(
-                            t.at,
-                            "only zero paragraph indentation is supported",
-                        ));
-                    }
+                "\\setlength" => {
+                    let name = i.command_name()?;
+                    let em = self.font_size(r"\normalsize");
+                    self.set_length(&name, &i.argument()?, em, t.at)?;
                 }
                 "\\pagestyle" => match i.argument()?.as_str() {
                     "plain" => self.number_pages = true,
@@ -574,13 +611,7 @@ impl Article {
                 }
                 cmd @ ("\\newcommand" | "\\providecommand" | "\\renewcommand") => {
                     i.eat("*");
-                    i.spaces();
-                    let name = if i.peek() == "{" {
-                        i.argument()?
-                    } else {
-                        let token = i.pop()?;
-                        i.text(token).to_owned()
-                    };
+                    let name = i.command_name()?;
                     let count = i.options()?;
                     let count = if count.is_empty() {
                         0
@@ -598,6 +629,12 @@ impl Article {
                     }) || (cmd == r"\newcommand" && macros.contains_key(&name))
                     {
                         return Err(Error::new(t.at, "invalid or duplicate command name"));
+                    }
+                    if count == 0
+                        && cmd == r"\renewcommand"
+                        && self.renew_layout_command(&name, i, t.at)?
+                    {
+                        continue;
                     }
                     let body = i.group()?;
                     if cmd == r"\providecommand" && macros.contains_key(&name) {

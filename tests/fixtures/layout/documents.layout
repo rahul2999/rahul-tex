@@ -1,0 +1,247 @@
+## address
+page 612.00 x 792.00
+text 306.00 710.04 Times-Roman 9.96 "East quay"
+text 306.00 698.08 Times-Roman 9.96 "North gate"
+text 306.00 686.13 Times-Roman 9.96 "May"
+text 72.00 664.21 Times-Roman 9.96 "West quay"
+text 72.00 642.29 Times-Roman 9.96 "Team,"
+text 72.00 620.37 Times-Roman 9.96 "Message."
+
+## signature
+page 612.00 x 792.00
+text 306.00 710.04 Times-Roman 9.96 "May"
+text 72.00 688.12 Times-Roman 9.96 "West quay"
+text 72.00 666.20 Times-Roman 9.96 "Team,"
+text 72.00 644.28 Times-Roman 9.96 "Message."
+text 306.00 622.37 Times-Roman 9.96 "Yours,"
+text 306.00 590.49 Times-Roman 9.96 "Keeper"
+text 306.00 578.53 Times-Roman 9.96 "Lead"
+
+## letter
+page 612.00 x 792.00
+text 306.00 710.04 Times-Roman 9.96 "May"
+text 72.00 688.12 Times-Roman 9.96 "West quay"
+text 72.00 676.16 Times-Roman 9.96 "First."
+page 612.00 x 792.00
+text 306.00 710.04 Times-Roman 9.96 "May"
+text 72.00 688.12 Times-Roman 9.96 "West quay"
+text 72.00 676.16 Times-Roman 9.96 "Next."
+
+## opening
+page 612.00 x 792.00
+text 306.00 710.04 Times-Roman 9.96 "May"
+text 72.00 688.12 Times-Roman 9.96 "West quay"
+text 72.00 666.20 Times-Roman 9.96 "Dear team,"
+text 72.00 644.28 Times-Roman 9.96 "One"
+text 72.00 632.33 Times-Roman 9.96 "Two"
+
+## closing
+page 612.00 x 792.00
+text 306.00 710.04 Times-Roman 9.96 "May"
+text 72.00 688.12 Times-Roman 9.96 "West quay"
+text 72.00 676.16 Times-Roman 9.96 "Body."
+text 306.00 654.25 Times-Roman 9.96 "Best wishes,"
+text 306.00 622.37 Times-Roman 9.96 "K"
+
+## frame
+page 453.54 x 255.12
+text 28.00 123.74 Times-Roman 10.91 "Slide A"
+page 453.54 x 255.12
+text 28.00 123.74 Times-Roman 10.91 "Slide B"
+
+## frametitle
+page 453.54 x 255.12
+text 28.00 132.63 Times-Bold 15.27 "Header"
+text 28.00 114.08 Times-Roman 10.91 "Body."
+
+## subtitle
+page 453.54 x 255.12
+text 202.04 131.37 Times-Roman 17.45 "Clouds"
+text 212.22 113.82 Times-Roman 10.91 "Spring"
+
+## institute
+page 453.54 x 255.12
+text 202.04 139.00 Times-Roman 17.45 "Clouds"
+text 214.05 121.45 Times-Roman 10.91 "North"
+text 205.71 103.90 Times-Roman 10.91 "Field Lab"
+
+## titlepage
+page 453.54 x 255.12
+text 208.35 131.37 Times-Roman 17.45 "Atlas"
+text 216.77 113.82 Times-Roman 10.91 "May"
+
+## frame_command
+page 453.54 x 255.12
+text 28.00 123.74 Times-Roman 10.91 "First"
+page 453.54 x 255.12
+text 28.00 123.74 Times-Roman 10.91 "Next"
+
+## ieeeauthorblock_n
+page 612.00 x 792.00
+text 289.18 726.84 Times-Roman 15.94 "Atlas"
+text 294.38 710.89 Times-Roman 9.96 "North"
+text 48.00 690.96 Times-Roman 9.96 "Body."
+
+## ieeeauthorblock_a
+page 612.00 x 792.00
+text 289.18 726.84 Times-Roman 15.94 "Atlas"
+text 294.38 710.89 Times-Roman 9.96 "North"
+text 298.25 698.93 Times-Roman 9.96 "Lab"
+text 48.00 679.01 Times-Roman 9.96 "Body."
+
+## author_separator
+page 612.00 x 792.00
+text 289.18 726.84 Times-Roman 15.94 "Atlas"
+text 162.80 710.89 Times-Roman 9.96 "North"
+text 425.95 710.89 Times-Roman 9.96 "South"
+text 48.00 690.96 Times-Roman 9.96 "Body."
+
+## ieeekeywords
+page 612.00 x 792.00
+text 48.00 728.04 Times-Bold 9.96 "Index Terms\u{97}"
+text 112.48 728.04 Times-Roman 9.96 "Air, water."
+text 48.00 711.10 Times-Roman 9.96 "Body."
+
+## abstract_section
+page 612.00 x 792.00
+text 48.00 728.04 Times-Bold 9.96 "Abstract\u{97}"
+text 95.03 728.04 Times-Roman 9.96 "Summary."
+text 48.00 711.10 Times-Roman 9.96 "Body."
+
+## ieeeoverridecommandlockouts
+page 612.00 x 792.00
+text 48.00 728.04 Times-Roman 9.96 "Body."
+
+## documentclass
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "First"
+text 72.00 698.08 Times-Roman 9.96 "Next"
+
+## setstretch
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "First"
+text 72.00 693.30 Times-Roman 9.96 "Next"
+
+## linespread
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "First"
+text 72.00 693.30 Times-Roman 9.96 "Next"
+
+## setlist
+page 612.00 x 792.00
+text 72.00 706.04 Times-Roman 9.96 "\u{95}"
+text 84.75 706.04 Times-Roman 9.96 "Left"
+text 72.00 689.10 Times-Roman 9.96 "\u{95}"
+text 84.75 689.10 Times-Roman 9.96 "Lower"
+
+## pagestyle
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Page"
+text 303.51 36.00 Times-Roman 9.96 "1"
+
+## parindent
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "First"
+text 72.00 698.08 Times-Roman 9.96 "Next"
+
+## geometry
+page 612.00 x 792.00
+text 144.00 638.04 Times-Roman 9.96 "Left"
+
+## graphicspath
+page 612.00 x 792.00
+matrix [19.9250, 0.0000, 0.0000, 13.2840, 72.0000, 706.7160]
+place Im0 19.93 0.00 0.00 13.28 72.00 706.72
+
+## hypersetup
+page 612.00 x 792.00
+draw StrokeColorDeviceRgb(1.0 0.0 0.0)
+text 72.00 710.04 Times-Roman 9.96 "Visit" rgb [1.0, 0.0, 0.0]
+link 72.00 708.04 91.38 719.30 -> https://example.org
+
+## declare_math_operator
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "rate"
+text 88.59 710.04 Times-Italic 9.96 "x"
+
+## input
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+text 88.60 710.04 Times-Bold 9.96 "Insert"
+text 114.05 710.04 Times-Roman 9.96 " Two"
+
+## include_file
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+page 612.00 x 792.00
+text 72.00 710.04 Times-Bold 9.96 "Insert"
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Two"
+
+## newcommand
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Bold 9.96 "M"
+text 87.49 710.04 Times-Roman 9.96 "R"
+
+## providecommand
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "First"
+
+## renewcommand
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Again"
+
+## def
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Left"
+
+## usepackage
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Load"
+
+## pass_options_to_package
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Wide"
+
+## declare_option
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Wide"
+text 72.00 698.08 Times-Bold 9.96 "Selected"
+
+## execute_options
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Normal"
+
+## process_options
+page 612.00 x 792.00
+text 72.00 710.04 Times-Bold 9.96 "Chosen"
+
+## require_package_with_options
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Wide inner"
+
+## require_package
+page 612.00 x 792.00
+text 72.00 713.03 Times-Italic 9.96 "A"
+text 72.00 699.58 Times-Italic 9.96 "B"
+
+## provides_package
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Name"
+
+## needs_tex_format
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Format"
+
+## endinput
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Before end"
+
+## relax
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Done"
+
+## current_option
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Alternate inner"

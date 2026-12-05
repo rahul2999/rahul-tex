@@ -137,3 +137,9 @@ These probes used pdfTeX 1.40.29 with TeX Live 2026 and Tectonic 0.17.0 with its
 | `amsmath` aligned equations containing a fraction and a square root | Passed with native equation layout | Passed | Passed |
 | A `.bib` database with the `plain` bibliography style | Passed with native bibliography processing | Passed with BibTeX and reruns | Passed with automatic processing |
 | `fontspec` selecting a Latin Modern OpenType file and printing accented text | Unsupported package | Engine rejected `fontspec` | Passed |
+
+## Explicit spacing
+
+Inside a paragraph, `\vspace` adds space below the line containing the command. In vertical mode it adds space between blocks. At a page opening the starred form preserves the skip. The named skips `\smallskip`, `\medskip` and `\bigskip` have natural sizes of 3, 6 and 12 TeX points. A forced break can specify an extra distance, for example `\\[6pt]` or `\\[-2pt]`. This also works between table, aligned-equation and matrix rows. Table settings such as `\renewcommand{\arraystretch}{1.2}` and `\setlength{\extrarowheight}{3pt}` work in the preamble or before a table. Table rows reserve a minimum depth, so a deep cell can already provide the requested clearance.
+
+The [layout test guide](../tests/README.md#pdf-layout-tests) describes how to verify the positions in the resulting PDF.

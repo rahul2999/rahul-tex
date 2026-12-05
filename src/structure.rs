@@ -208,6 +208,9 @@ impl Structure {
                         }
                         Value::Box(body) => resolved.push(Glyph::formula(body, g.style)),
                     }
+                    if let Some(last) = resolved.last_mut() {
+                        last.after_line = g.after_line;
+                    }
                 } else {
                     resolved.push(g);
                 }
@@ -228,7 +231,7 @@ impl Structure {
                             if let crate::layout::TableRow::Caption(_, text) = row {
                                 substitute(text, values);
                             }
-                            if let crate::layout::TableRow::Cells(cells) = row {
+                            if let crate::layout::TableRow::Cells(cells, _) = row {
                                 for cell in cells {
                                     replace(&mut cell.blocks, values, entries);
                                     substitute(&mut cell.text, values);

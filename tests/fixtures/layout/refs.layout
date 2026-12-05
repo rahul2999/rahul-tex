@@ -1,0 +1,62 @@
+## cite
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "See [Elm, 2000]."
+text 72.00 677.11 Times-Bold 14.35 "References"
+text 72.00 655.30 Times-Roman 9.96 "J. Elm. "
+text 102.45 655.30 Times-Italic 9.96 "Field log"
+text 138.70 655.30 Times-Roman 9.96 ". 2000."
+
+## bibliography
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Body."
+text 72.00 677.11 Times-Bold 14.35 "References"
+text 80.31 651.30 Times-Roman 9.96 "[1]"
+text 96.91 651.30 Times-Roman 9.96 "J. Elm. "
+text 127.35 651.30 Times-Italic 9.96 "Field log"
+text 163.61 651.30 Times-Roman 9.96 ". 2000."
+
+## bibliographystyle
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "See [1]."
+text 72.00 677.11 Times-Bold 14.35 "References"
+text 80.31 651.30 Times-Roman 9.96 "[1]"
+text 96.91 651.30 Times-Roman 9.96 "J. Elm. "
+text 127.35 651.30 Times-Italic 9.96 "Field log"
+text 163.61 651.30 Times-Roman 9.96 ". 2000."
+
+## citep
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "See (Elm, 2000)."
+text 72.00 677.11 Times-Bold 14.35 "References"
+text 72.00 655.30 Times-Roman 9.96 "J. Elm. "
+text 102.45 655.30 Times-Italic 9.96 "Field log"
+text 138.70 655.30 Times-Roman 9.96 ". 2000."
+
+## nocite
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Selected."
+text 72.00 677.11 Times-Bold 14.35 "References"
+text 72.00 655.30 Times-Roman 9.96 "J. Elm. "
+text 102.45 655.30 Times-Italic 9.96 "Field log"
+text 138.70 655.30 Times-Roman 9.96 ". 2000."
+
+## thebibliography
+page 612.00 x 792.00
+text 72.00 709.96 Times-Bold 14.35 "References"
+text 80.31 684.15 Times-Roman 9.96 "[1]"
+text 96.91 684.15 Times-Roman 9.96 "Author."
+
+## bibitem
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Items [1, 2]."
+text 72.00 677.11 Times-Bold 14.35 "References"
+text 80.31 651.30 Times-Roman 9.96 "[1]"
+text 96.91 651.30 Times-Roman 9.96 "First."
+text 80.31 636.35 Times-Roman 9.96 "[2]"
+text 96.91 636.35 Times-Roman 9.96 "Next."
+
+## newblock
+page 612.00 x 792.00
+text 72.00 709.96 Times-Bold 14.35 "References"
+text 80.31 684.15 Times-Roman 9.96 "[1]"
+text 96.91 684.15 Times-Roman 9.96 "Author.  Title."

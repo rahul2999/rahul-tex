@@ -105,25 +105,26 @@ impl Section {
     }
 }
 
-fn measure_rows(mut cursor: Cursor, rows: &[Row], leading: f64) -> Cursor {
+fn measure_rows(mut cursor: Cursor, rows: &[Row]) -> Cursor {
     for row in rows {
         match row {
             Row::Ink {
                 height, baseline, ..
             } => {
-                let top = cursor.next_top(*baseline, leading, 0.);
+                let top = cursor.stacked_top();
                 cursor.place(top, *height, *baseline);
             }
             Row::Heading { before, .. } => cursor.before_heading(*before),
             Row::Gap(gap) => cursor.gap += gap,
+            Row::ExplicitSpace(s) => cursor.gap += s.amount,
             Row::PageBreak { .. } => (),
         }
     }
     cursor
 }
 
-fn boxed(rows: Vec<Row>, leading: f64) -> Row {
-    let (height, baseline, marks) = pack(rows, leading);
+fn boxed(rows: Vec<Row>) -> Row {
+    let (height, baseline, marks) = pack_rows(rows, Interline::Stacked);
     Row::Ink {
         line_size: None,
         height,
@@ -138,7 +139,6 @@ fn place_spans(
     rows: &mut Vec<Row>,
     cell_rows: &mut Vec<usize>,
     spans: &mut Vec<Span>,
-    leading: f64,
 ) -> Result<(), &'static str> {
     if spans.is_empty() {
         cell_rows.clear();
@@ -151,11 +151,12 @@ fn place_spans(
             Row::Ink {
                 height, baseline, ..
             } => {
-                let top = cursor.next_top(*baseline, leading, 0.);
+                let top = cursor.stacked_top();
                 cursor.place(top, *height, *baseline);
             }
             Row::Heading { before, .. } => cursor.before_heading(*before),
             Row::Gap(gap) => cursor.gap += gap,
+            Row::ExplicitSpace(s) => cursor.gap += s.amount,
             Row::PageBreak { .. } => return Err("page break inside a row span"),
         }
         bottoms.push(cursor.used);
@@ -179,7 +180,7 @@ fn place_spans(
     }
     for group in groups.into_iter().rev() {
         let start = *group.start();
-        let span = boxed(rows.drain(group).collect(), leading);
+        let span = boxed(rows.drain(group).collect());
         rows.insert(start, span);
     }
     cell_rows.clear();
@@ -206,7 +207,7 @@ pub(super) fn layout(
         return Err("a relative column width needs a finite line width");
     }
     for entry in body {
-        if let TableRow::Cells(cells) = entry {
+        if let TableRow::Cells(cells, _) = entry {
             let mut i = 0;
             for cell in cells {
                 if cell.span == 1 && cols.widths[i].is_none() && cols.align[i] != 'X' {
@@ -249,7 +250,7 @@ pub(super) fn layout(
     for row in body {
         match row {
             TableRow::Section(s) => {
-                place_spans(&mut rows, &mut cell_rows, &mut spans, leading)?;
+                place_spans(&mut rows, &mut cell_rows, &mut spans)?;
                 if sections[*s as usize]
                     .replace(std::mem::take(&mut rows))
                     .is_some()
@@ -332,13 +333,13 @@ pub(super) fn layout(
                     marks,
                 });
             }
-            TableRow::Cells(cells) => {
+            TableRow::Cells(cells, row_extra) => {
                 let ordinal = cell_rows.len();
                 cell_rows.push(rows.len());
                 let strut_height = (0.7 * leading + cols.extra) * cols.stretch;
                 let strut_depth = 0.3 * leading * cols.stretch;
                 let mut ascent = strut_height;
-                let mut descent = strut_depth;
+                let mut descent = strut_depth + row_extra;
                 let mut col = 0;
                 let mut marks = Vec::new();
                 let mut rules = Vec::new();
@@ -448,12 +449,12 @@ pub(super) fn layout(
             }
         }
     }
-    place_spans(&mut rows, &mut cell_rows, &mut spans, leading)?;
+    place_spans(&mut rows, &mut cell_rows, &mut spans)?;
     if !cols.long
         && (cols.widths.iter().all(Option::is_none)
-            || measure_rows(Cursor::default(), &rows, leading).used <= page_height)
+            || measure_rows(Cursor::default(), &rows).stacked_top() <= page_height)
     {
-        return Ok((natural, vec![boxed(rows, leading)]));
+        return Ok((natural, vec![boxed(rows)]));
     }
     let [first, head, foot, last] = sections;
     let head = head.unwrap_or_default();
@@ -470,15 +471,15 @@ pub(super) fn layout(
             page_height
         };
         let mut count = 0;
-        let mut cursor = measure_rows(Cursor::default(), &chunk, leading);
+        let mut cursor = measure_rows(Cursor::default(), &chunk);
         for row in input {
-            let next = measure_rows(cursor, std::slice::from_ref(row), leading);
+            let next = measure_rows(cursor, std::slice::from_ref(row));
             let footer = if count + 1 == input.len() {
                 &last
             } else {
                 &foot
             };
-            if measure_rows(next, footer, leading).used > available {
+            if measure_rows(next, footer).stacked_top() > available {
                 break;
             }
             cursor = next;
@@ -504,7 +505,7 @@ pub(super) fn layout(
         input = &input[count..];
         chunk.extend(if input.is_empty() { &last } else { &foot }.iter().cloned());
         // A longtable chunk sits directly in the page's vertical list.
-        let (height, _, marks) = pack(chunk, leading);
+        let (height, _, marks) = pack_rows(chunk, Interline::Stacked);
         result.push(Row::Ink {
             line_size: None,
             height,
@@ -518,7 +519,7 @@ pub(super) fn layout(
     }
     if result.is_empty() {
         chunk.extend(last);
-        result.push(boxed(chunk, leading));
+        result.push(boxed(chunk));
     }
     Ok((natural, result))
 }

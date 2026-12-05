@@ -1,0 +1,590 @@
+## textbf
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Bold 9.96 "M"
+text 87.49 710.04 Times-Roman 9.96 "R"
+
+## textit
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Italic 9.96 "M"
+text 86.39 710.04 Times-Roman 9.96 "R"
+
+## emph
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Italic 9.96 "M"
+text 86.39 710.04 Times-Roman 9.96 "R"
+
+## texttt
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Courier 9.96 "M"
+text 84.06 710.04 Times-Roman 9.96 "R"
+
+## textsf
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Helvetica 9.96 "M"
+text 86.39 710.04 Times-Roman 9.96 "R"
+
+## textsuperscript
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 714.52 Times-Roman 6.97 "M"
+text 84.29 710.04 Times-Roman 9.96 "R"
+
+## itshape
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Italic 9.96 "M"
+text 86.39 710.04 Times-Roman 9.96 "R"
+
+## bfseries
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Bold 9.96 "M"
+text 87.49 710.04 Times-Roman 9.96 "R"
+
+## em
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Italic 9.96 "M"
+text 86.39 710.04 Times-Roman 9.96 "R"
+
+## tiny
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Roman 4.98 "M"
+text 82.52 710.04 Times-Roman 9.96 "R"
+
+## scriptsize
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Roman 6.97 "M"
+text 84.29 710.04 Times-Roman 9.96 "R"
+
+## footnotesize
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Roman 7.97 "M"
+text 85.17 710.04 Times-Roman 9.96 "R"
+
+## small
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Roman 8.97 "M"
+text 86.06 710.04 Times-Roman 9.96 "R"
+
+## normalsize
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "LMR"
+
+## large
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Roman 11.96 "M"
+text 88.72 710.04 Times-Roman 9.96 "R"
+
+## large_2
+page 612.00 x 792.00
+text 72.00 709.96 Times-Roman 9.96 "L"
+text 78.09 709.96 Times-Roman 14.35 "M"
+text 90.84 709.96 Times-Roman 9.96 "R"
+
+## large_3
+page 612.00 x 792.00
+text 72.00 707.95 Times-Roman 9.96 "L"
+text 78.09 707.95 Times-Roman 17.21 "M"
+text 93.39 707.95 Times-Roman 9.96 "R"
+
+## huge
+page 612.00 x 792.00
+text 72.00 705.54 Times-Roman 9.96 "L"
+text 78.09 705.54 Times-Roman 20.66 "M"
+text 96.46 705.54 Times-Roman 9.96 "R"
+
+## huge_2
+page 612.00 x 792.00
+text 72.00 702.65 Times-Roman 9.96 "L"
+text 78.09 702.65 Times-Roman 24.79 "M"
+text 100.12 702.65 Times-Roman 9.96 "R"
+
+## dots
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L\u{85} R"
+
+## ldots
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L\u{85} R"
+
+## latex_logo
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "LLaTeXR"
+
+## reserved_symbols
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "% $ # & _ { }"
+
+## control_space
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L. "
+text 83.07 710.04 Times-Bold 9.96 "R"
+
+## nonbreaking_space
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "A B"
+
+## par
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 72.00 698.08 Times-Roman 9.96 "R"
+
+## hfill
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 533.36 710.04 Times-Roman 9.96 "R"
+
+## newpage
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Two"
+
+## clearpage
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Two"
+
+## smallskip
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+text 72.00 695.09 Times-Roman 9.96 "Two"
+
+## medskip
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+text 72.00 692.11 Times-Roman 9.96 "Two"
+
+## bigskip
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+text 72.00 686.13 Times-Roman 9.96 "Two"
+
+## vspace
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 72.00 692.11 Times-Roman 9.96 "M"
+
+## vspace_star
+page 612.00 x 792.00
+text 72.00 697.09 Times-Roman 9.96 "M"
+
+## forced_line
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 72.00 698.08 Times-Roman 9.96 "R"
+
+## hrule
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+draw LineWidth(1.993)
+draw MoveTo(72.0 709.041)
+draw LineTo(540.0 709.041)
+draw StrokePath
+text 72.00 701.07 Times-Roman 9.96 "R"
+
+## centerline
+page 612.00 x 792.00
+text 291.61 710.04 Times-Roman 9.96 "Middle"
+text 72.00 698.08 Times-Roman 9.96 "Left"
+
+## protect
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Left"
+text 88.60 710.04 Times-Bold 9.96 "Mark"
+text 112.95 710.04 Times-Roman 9.96 "Right"
+
+## fa_envelope
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+matrix [0.0195, 0.0000, 0.0000, -0.0195, 78.0870, 718.7550]
+draw MoveTo(502.3 190.8)
+draw CubicTo(506.2 187.7 512 190.6 512 195.5)
+draw LineTo(512 400)
+draw CubicTo(512 426.5 490.5 448 464 448)
+draw LineTo(48 448)
+draw CubicTo(21.5 448 0 426.5 0 400)
+draw LineTo(0 195.6)
+draw CubicTo(0 190.6 5.7 187.8 9.7 190.9)
+draw CubicTo(32.1 208.3 61.8 230.4 163.8 304.5)
+draw CubicTo(184.9 319.9 220.5 352.3 256 352.1)
+draw CubicTo(291.7 352.4 328 319.3 348.3 304.5)
+draw CubicTo(450.3 230.4 479.9 208.2 502.3 190.8)
+draw ClosePath
+draw MoveTo(256 320)
+draw CubicTo(279.2 320.4 312.6 290.8 329.4 278.6)
+draw CubicTo(462.1 182.3 472.2 173.9 502.8 149.9)
+draw CubicTo(508.6 145.4 512 138.4 512 131)
+draw LineTo(512 112)
+draw CubicTo(512 85.5 490.5 64 464 64)
+draw LineTo(48 64)
+draw CubicTo(21.5 64 0 85.5 0 112)
+draw LineTo(0 131)
+draw CubicTo(0 138.4 3.4 145.3 9.2 149.9)
+draw CubicTo(39.8 173.8 49.9 182.3 182.6 278.6)
+draw CubicTo(199.4 290.8 232.8 320.4 256 320)
+draw ClosePath
+draw FillPathNonZero
+text 88.05 710.04 Times-Roman 9.96 "R"
+
+## fa_globe
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+matrix [0.0195, 0.0000, 0.0000, -0.0195, 78.0870, 718.7550]
+draw MoveTo(336.5 160)
+draw CubicTo(322 70.7 287.8 8 248 8)
+draw CubicTo(208.2 8 174 70.7 159.5 160)
+draw LineTo(336.5 160)
+draw ClosePath
+draw MoveTo(152 256)
+draw CubicTo(152 278.2 153.2 299.5 155.3 320)
+draw LineTo(340.6 320)
+draw CubicTo(342.7 299.5 343.9 278.2 343.9 256)
+draw CubicTo(343.9 233.8 342.7 212.5 340.6 192)
+draw LineTo(155.3 192)
+draw CubicTo(153.2 212.5 152 233.8 152 256)
+draw ClosePath
+draw MoveTo(476.7 160)
+draw CubicTo(448.1 92.1 390.2 39.6 318.7 18.4)
+draw CubicTo(343.1 52.2 359.9 103.1 368.7 160)
+draw LineTo(476.7 160)
+draw ClosePath
+draw MoveTo(177.2 18.4)
+draw CubicTo(105.8 39.6 47.8 92.1 19.3 160)
+draw LineTo(127.3 160)
+draw CubicTo(136 103.1 152.8 52.2 177.2 18.4)
+draw LineTo(177.2 18.4)
+draw ClosePath
+draw MoveTo(487.4 192)
+draw LineTo(372.7 192)
+draw CubicTo(374.8 213 376 234.5 376 256)
+draw CubicTo(376 277.5 374.8 299 372.7 320)
+draw LineTo(487.3 320)
+draw CubicTo(492.8 299.5 495.9 278.2 495.9 256)
+draw CubicTo(495.9 233.8 492.8 212.5 487.4 192)
+draw ClosePath
+draw MoveTo(120 256)
+draw CubicTo(120 234.5 121.2 213 123.3 192)
+draw LineTo(8.6 192)
+draw CubicTo(3.2 212.5 0 233.8 0 256)
+draw CubicTo(0 278.2 3.2 299.5 8.6 320)
+draw LineTo(123.2 320)
+draw CubicTo(121.2 299 120 277.5 120 256)
+draw LineTo(120 256)
+draw ClosePath
+draw MoveTo(159.5 352)
+draw CubicTo(174 441.3 208.2 504 248 504)
+draw CubicTo(287.8 504 322 441.3 336.5 352)
+draw LineTo(159.5 352)
+draw ClosePath
+draw MoveTo(318.8 493.6)
+draw CubicTo(390.2 472.4 448.2 419.9 476.8 352)
+draw LineTo(368.8 352)
+draw CubicTo(360 408.9 343.2 459.8 318.8 493.6)
+draw ClosePath
+draw MoveTo(19.3 352)
+draw CubicTo(47.9 419.9 105.8 472.4 177.3 493.6)
+draw CubicTo(152.9 459.8 136.1 408.9 127.3 352)
+draw LineTo(19.3 352)
+draw LineTo(19.3 352)
+draw ClosePath
+draw FillPathNonZero
+text 87.74 710.04 Times-Roman 9.96 "R"
+
+## fa_linkedin_in
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+matrix [0.0195, 0.0000, 0.0000, -0.0195, 78.0870, 718.7550]
+draw MoveTo(100.28 448)
+draw LineTo(7.4 448)
+draw LineTo(7.4 148.9)
+draw LineTo(100.28 148.9)
+draw LineTo(100.28 448)
+draw ClosePath
+draw MoveTo(53.79 108.1)
+draw CubicTo(24.09 108.1 0 83.5 0 53.8)
+draw CubicTo(0 24.09 24.08 0.01 53.79 0.01)
+draw CubicTo(83.5 0.01 107.58 24.09 107.58 53.8)
+draw CubicTo(107.58 83.5 83.48 108.1 53.79 108.1)
+draw ClosePath
+draw MoveTo(447.9 448)
+draw LineTo(355.22 448)
+draw LineTo(355.22 302.4)
+draw CubicTo(355.22 267.7 354.52 223.2 306.93 223.2)
+draw CubicTo(258.64 223.2 251.24 260.9 251.24 299.9)
+draw LineTo(251.24 448)
+draw LineTo(158.46 448)
+draw LineTo(158.46 148.9)
+draw LineTo(247.54 148.9)
+draw LineTo(247.54 189.7)
+draw LineTo(248.84 189.7)
+draw CubicTo(261.24 166.2 291.53 141.4 336.72 141.4)
+draw CubicTo(430.72 141.4 448 203.3 448 283.7)
+draw LineTo(448 448)
+draw LineTo(447.9 448)
+draw ClosePath
+draw FillPathNonZero
+text 86.80 710.04 Times-Roman 9.96 "R"
+
+## fa_phone
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+matrix [0.0195, 0.0000, 0.0000, -0.0195, 78.0870, 718.7550]
+draw MoveTo(493.4 24.6)
+draw LineTo(389.4 0.6)
+draw CubicTo(378.1 -2 366.5 3.9 361.9 14.5)
+draw LineTo(313.9 126.5)
+draw CubicTo(309.7 136.3 312.5 147.8 320.8 154.5)
+draw LineTo(381.4 204.1)
+draw CubicTo(345.4 280.8 282.5 344.6 204.2 381.3)
+draw LineTo(154.6 320.7)
+draw CubicTo(147.8 312.4 136.4 309.6 126.6 313.8)
+draw LineTo(14.6 361.8)
+draw CubicTo(3.9 366.5 -2 378.1 0.6 389.4)
+draw LineTo(24.6 493.4)
+draw CubicTo(27.1 504.2 36.7 512 48 512)
+draw CubicTo(304.1 512 512 304.5 512 48)
+draw CubicTo(512 36.8 504.3 27.1 493.4 24.6)
+draw ClosePath
+draw FillPathNonZero
+text 88.05 710.04 Times-Roman 9.96 "R"
+
+## definecolor
+page 612.00 x 792.00
+draw StrokeColorDeviceRgb(0.1333 0.2667 0.4)
+text 72.00 710.04 Times-Roman 9.96 "M" rgb [0.1333, 0.2667, 0.4]
+
+## colorlet
+page 612.00 x 792.00
+draw StrokeColorDeviceRgb(0.0 0.0 0.502)
+text 72.00 710.04 Times-Roman 9.96 "M" rgb [0.0, 0.0, 0.502]
+
+## textcolor
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+draw StrokeColorDeviceRgb(0.0 0.0 1.0)
+text 78.09 710.04 Times-Roman 9.96 "M" rgb [0.0, 0.0, 1.0]
+text 86.94 710.04 Times-Roman 9.96 "R"
+
+## color
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+draw StrokeColorDeviceRgb(1.0 0.0 0.0)
+text 78.09 710.04 Times-Roman 9.96 "M" rgb [1.0, 0.0, 0.0]
+text 86.94 710.04 Times-Roman 9.96 "R"
+
+## url
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Courier 9.96 "https://example.org/x"
+text 203.62 710.04 Times-Roman 9.96 "R"
+link 78.09 708.04 203.62 719.30 -> https://example.org/x
+
+## nolinkurl
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Courier 9.96 "x_y"
+text 96.02 710.04 Times-Roman 9.96 "R"
+
+## href
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+text 78.09 710.04 Times-Roman 9.96 "Middle"
+text 106.87 710.04 Times-Roman 9.96 "R"
+link 78.09 708.04 106.87 719.30 -> https://example.org/x
+
+## footnote
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+text 88.60 714.02 Times-Roman 6.48 "1"
+text 91.84 710.04 Times-Roman 9.96 "Two"
+draw LineWidth(0.4)
+draw MoveTo(72.0 85.253)
+draw LineTo(259.2 85.253)
+draw StrokePath
+text 72.00 73.67 Times-Roman 7.97 "1 Note body."
+
+## footnotemark
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+text 88.60 714.02 Times-Roman 6.48 "3"
+text 91.84 710.04 Times-Roman 9.96 "Two"
+draw LineWidth(0.4)
+draw MoveTo(72.0 85.253)
+draw LineTo(259.2 85.253)
+draw StrokePath
+text 72.00 73.67 Times-Roman 7.97 "3 Separate note."
+
+## footnotetext
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "One"
+text 88.60 714.02 Times-Roman 6.48 "1"
+text 91.84 710.04 Times-Roman 9.96 "Two"
+draw LineWidth(0.4)
+draw MoveTo(72.0 93.143)
+draw LineTo(259.2 93.143)
+draw StrokePath
+text 72.00 81.56 Times-Roman 7.97 "1 First line."
+text 72.00 72.00 Times-Roman 7.97 "Next line."
+
+## centering
+page 612.00 x 792.00
+text 291.61 698.08 Times-Roman 9.96 "Middle"
+text 72.00 674.17 Times-Roman 9.96 "Left"
+
+## center
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Left"
+text 291.61 698.08 Times-Roman 9.96 "Middle"
+text 72.00 686.13 Times-Roman 9.96 "Right"
+
+## minipage
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Left"
+text 283.85 710.04 Times-Roman 9.96 "Right"
+
+## adjustbox
+page 612.00 x 792.00
+text 189.00 710.04 Times-Roman 9.96 "Left"
+text 400.85 710.04 Times-Roman 9.96 "Right"
+
+## enumerate
+page 612.00 x 792.00
+text 84.45 706.04 Times-Roman 9.96 "1."
+text 96.91 706.04 Times-Roman 9.96 "One"
+text 84.45 691.08 Times-Roman 9.96 "2."
+text 96.91 691.08 Times-Roman 9.96 "Two"
+
+## item
+page 612.00 x 792.00
+text 75.25 706.04 Times-Roman 9.96 "\u{95}"
+text 88.00 706.04 Times-Roman 9.96 "Outer"
+text 100.45 690.08 Times-Roman 9.96 "1."
+text 112.91 690.08 Times-Roman 9.96 "Inner"
+text 75.25 671.13 Times-Roman 9.96 "\u{95}"
+text 88.00 671.13 Times-Roman 9.96 "Next"
+
+## itemize
+page 612.00 x 792.00
+text 75.25 706.04 Times-Roman 9.96 "\u{95}"
+text 88.00 706.04 Times-Roman 9.96 "One"
+text 75.25 691.08 Times-Roman 9.96 "\u{95}"
+text 88.00 691.08 Times-Roman 9.96 "Two"
+
+## section
+page 612.00 x 792.00
+destination section0 page 1
+text 72.00 710.04 Times-Roman 9.96 "Top"
+text 72.00 677.11 Times-Bold 14.35 "1 Heading"
+text 72.00 655.30 Times-Roman 9.96 "Body"
+
+## subsection
+page 612.00 x 792.00
+destination section0 page 1
+text 72.00 710.04 Times-Roman 9.96 "Top"
+text 72.00 681.67 Times-Bold 11.96 "0.1 Heading"
+text 72.00 663.29 Times-Roman 9.96 "Body"
+
+## subsubsection
+page 612.00 x 792.00
+destination section0 page 1
+text 72.00 710.04 Times-Roman 9.96 "Top"
+text 72.00 684.16 Times-Bold 9.96 "0.0.1 Heading"
+text 72.00 665.78 Times-Roman 9.96 "Body"
+
+## label
+page 612.00 x 792.00
+destination section0 page 1
+text 72.00 709.96 Times-Bold 14.35 "1 Item"
+text 72.00 688.15 Times-Roman 9.96 "See 1."
+
+## reference
+page 612.00 x 792.00
+destination section0 page 1
+text 72.00 710.04 Times-Roman 9.96 "See 1."
+text 72.00 677.11 Times-Bold 14.35 "1 Item"
+
+## footnote_combination
+page 612.00 x 792.00
+text 84.45 706.04 Times-Roman 9.96 "1."
+text 96.91 706.04 Times-Roman 9.96 "One"
+text 113.50 710.02 Times-Roman 6.48 "1"
+text 84.45 691.08 Times-Roman 9.96 "2."
+text 96.91 691.08 Times-Roman 9.96 "Two"
+text 115.17 695.07 Times-Roman 6.48 "2"
+draw LineWidth(0.4)
+draw MoveTo(72.0 92.158)
+draw LineTo(259.2 92.158)
+draw StrokePath
+text 72.00 80.58 Times-Roman 7.97 "1 First note."
+text 72.00 72.00 Times-Roman 7.97 "2 Second note."
+
+## dirtree
+page 612.00 x 792.00
+text 72.00 710.04 Courier 9.96 "Top"
+text 72.00 698.08 Courier 9.96 "|-- Child"
+text 72.00 686.13 Courier 9.96 "  |-- Leaf"
+
+## draw
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+draw StrokeColorDeviceRgb(0.0 0.0 1.0)
+draw LineWidth(0.4)
+draw MoveTo(82.07222914072229 712.029887920299)
+draw CubicTo(82.07222914072229 713.1303307596514 81.18014396014944 714.0224159402243 80.07970112079701 714.0224159402243)
+draw CubicTo(78.97925828144459 714.0224159402243 78.08717310087174 713.1303307596514 78.08717310087174 712.029887920299)
+draw CubicTo(78.08717310087174 710.9294450809465 78.97925828144459 710.0373599003736 80.07970112079701 710.0373599003736)
+draw CubicTo(81.18014396014944 710.0373599003736 82.07222914072229 710.9294450809465 82.07222914072229 712.029887920299)
+draw ClosePath
+draw StrokePath
+text 82.07 710.04 Times-Roman 9.96 "R"
+
+## tikz
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+draw StrokeColorDeviceRgb(1.0 0.0 0.0)
+draw LineWidth(0.4)
+draw MoveTo(86.05728518057286 714.022415940224)
+draw CubicTo(86.05728518057286 716.2233016189289 84.27311481942715 718.0074719800746 82.0722291407223 718.0074719800746)
+draw CubicTo(79.87134346201745 718.0074719800746 78.08717310087174 716.2233016189289 78.08717310087174 714.022415940224)
+draw CubicTo(78.08717310087174 711.8215302615192 79.87134346201745 710.0373599003735 82.0722291407223 710.0373599003735)
+draw CubicTo(84.27311481942715 710.0373599003735 86.05728518057286 711.8215302615192 86.05728518057286 714.022415940224)
+draw ClosePath
+draw FillPathNonZero
+text 86.06 710.04 Times-Roman 9.96 "R"
+
+## fill
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L"
+draw StrokeColorDeviceRgb(0.0 0.0 1.0)
+draw LineWidth(0.4)
+draw MoveTo(82.07222914072229 712.029887920299)
+draw CubicTo(82.07222914072229 713.1303307596514 81.18014396014944 714.0224159402243 80.07970112079701 714.0224159402243)
+draw CubicTo(78.97925828144459 714.0224159402243 78.08717310087174 713.1303307596514 78.08717310087174 712.029887920299)
+draw CubicTo(78.08717310087174 710.9294450809465 78.97925828144459 710.0373599003736 80.07970112079701 710.0373599003736)
+draw CubicTo(81.18014396014944 710.0373599003736 82.07222914072229 710.9294450809465 82.07222914072229 712.029887920299)
+draw ClosePath
+draw FillPathNonZero
+text 82.07 710.04 Times-Roman 9.96 "R"
+
+## phantomsection
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Left"
+
+## pdfbookmark
+page 612.00 x 792.00
+destination section0 page 1
+bookmark "Start" -> section0
+text 72.00 710.04 Times-Roman 9.96 "Left"
