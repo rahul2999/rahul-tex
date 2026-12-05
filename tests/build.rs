@@ -107,7 +107,7 @@ fn malformed_input_fails_without_publishing_a_pdf() {
         TEX.replace(r"\]", ""),
         TEX.replace(r"\texttt{.rv}", r"\texttt{.rv"),
         TEX.replace("mc^2", "mc^{}"),
-        TEX.replace("article", "book"),
+        TEX.replace("article", "unknownclass"),
         TEX.replace("Hello", "Héllo"),
     ] {
         let result = project.build("invalid.tex", &source);
@@ -490,4 +490,211 @@ fn subsets_collect_characters_across_pages_without_reembedding_the_face() {
     assert!(pdf.contains("/Filter /FlateDecode"));
     assert_eq!(pdf.matches("(A) Tj").count(), 110);
     assert_eq!(pdf.matches("(Z) Tj").count(), 1);
+}
+
+#[test]
+fn document_fixtures_compile_identically_as_tex_and_rv() {
+    let project = Project::new();
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/documents");
+    fs::create_dir(project.0.join("parts")).unwrap();
+    for file in fs::read_dir(fixtures.join("parts")).unwrap() {
+        let file = file.unwrap();
+        fs::copy(file.path(), project.0.join("parts").join(file.file_name())).unwrap();
+    }
+    fs::copy(
+        fixtures.join("field-notes.sty"),
+        project.0.join("field-notes.sty"),
+    )
+    .unwrap();
+    for (case, pages, expected) in [
+        (
+            "article",
+            1,
+            &["1.1 Route", "Revisit item 1a in section 1."][..],
+        ),
+        (
+            "report",
+            2,
+            &["See section 1.1.", "The reading at West pier was stable."],
+        ),
+        ("book", 3, &["Chapter 2", "The route began in chapter 1."]),
+        (
+            "letter",
+            1,
+            &["Dear colleague,", "The survey is ready.", "Field team"],
+        ),
+        ("slides", 2, &["Harbor survey", "Findings", "Stable water"]),
+        (
+            "cv",
+            1,
+            &["Experience", "Field notes", "https://example.org/field"],
+        ),
+        (
+            "paper",
+            1,
+            &[
+                "Earlier surveys agree [1, 2].",
+                "References",
+                "[1]",
+                "Tide readings",
+            ],
+        ),
+        (
+            "template",
+            1,
+            &["Visit log", "Field station Harbor.", "Field station North."],
+        ),
+        ("graphics", 1, &["Signal chart", "End of chart."]),
+        ("data", 1, &["Pier", "Depth", "North", "End of section 1."]),
+    ] {
+        let source = fs::read_to_string(fixtures.join(format!("{case}.tex"))).unwrap();
+        for ext in ["tex", "rv"] {
+            let result = project.build(&format!("{case}-{ext}.{ext}"), &source);
+            assert!(
+                result.status.success(),
+                "{case}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+        let bytes = fs::read(project.0.join(format!("{case}-tex.pdf"))).unwrap();
+        assert_eq!(
+            bytes,
+            fs::read(project.0.join(format!("{case}-rv.pdf"))).unwrap()
+        );
+        let pdf = inspect_pdf(&bytes);
+        assert_eq!(pdf.matches("/Type /Page /Parent").count(), pages, "{case}");
+        for needle in expected {
+            assert!(pdf.contains(needle), "{case}: {needle}");
+        }
+        if case == "graphics" {
+            assert_eq!(
+                pdf.matches("/Subtype /Image").count(),
+                2,
+                "shared RGB object and alpha mask"
+            );
+            assert_eq!(pdf.matches("/Im0 Do").count(), 2);
+            assert!(pdf.contains("144.000 0 0 96.000"));
+            assert!(pdf.contains("54.000 0 0 36.000"));
+        }
+        if case == "slides" {
+            assert!(pdf.contains("/MediaBox [0 0 453.543 255.118]"));
+        }
+        if case == "data" {
+            assert_eq!(text_origin(&pdf, "North").0, text_origin(&pdf, "South").0);
+            assert!(text_origin(&pdf, "17").0 < text_origin(&pdf, "4").0);
+            assert_eq!(text_origin(&pdf, "North").1, text_origin(&pdf, "17").1);
+        }
+        if case == "paper" {
+            assert!(text_origin(&pdf, "i").1 < text_origin(&pdf, "x").1);
+            assert!(text_origin(&pdf, "2").1 > text_origin(&pdf, "y").1);
+        }
+    }
+}
+
+#[test]
+fn included_file_errors_report_the_child_location_and_preserve_pdf() {
+    let project = Project::new();
+    let child = project.0.join("nested.rv");
+    let source = r"\documentclass{article}\begin{document}\input{nested.rv}\end{document}";
+    fs::write(&child, "Good text.").unwrap();
+    assert!(project.build("root.tex", source).status.success());
+    let original = fs::read(project.0.join("root.pdf")).unwrap();
+    for (content, message) in [
+        (
+            "\n\\unknown",
+            r"nested.rv:2:1: unsupported command \unknown",
+        ),
+        (r"\input{root}", "nested.rv:1:1: input cycle"),
+        (r"\input{absent}", "nested.rv:1:1: input absent.tex:"),
+        (
+            r"\ref{missing}",
+            "nested.rv:1:1: undefined reference missing",
+        ),
+        (
+            r"\cite{missing}",
+            "nested.rv:1:1: undefined citation missing",
+        ),
+        (r"\section{First}\label{x}\label{x}", "duplicate label x"),
+        (r"\begin{tabular}{r}A&B\end{tabular}", "too many cells"),
+    ] {
+        fs::write(&child, content).unwrap();
+        let result = project.build("root.tex", source);
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(message),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(fs::read(project.0.join("root.pdf")).unwrap(), original);
+    }
+}
+
+#[test]
+fn includes_run_only_when_executed_and_repeated_inputs_are_valid() {
+    let project = Project::new();
+    fs::write(project.0.join("note.tex"), "Pier.").unwrap();
+    let source = r"\documentclass{article}
+\newcommand{\unused}{\input{missing}}
+\newcommand{\readnote}{\input{note}}
+\begin{document}
+% \input{missing}
+\section{Visit}\label{s}
+\readnote{} \readnote{}
+\begin{tabular}{lr}See & \ref{s}\end{tabular}
+\end{document}";
+    let result = project.build("root.rv", source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("root.pdf");
+    assert_eq!(pdf.matches("Pier.").count(), 2);
+    assert!(pdf.contains("(1) Tj"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_input_symlink_cannot_read_a_source_outside_the_project() {
+    let project = Project::new();
+    let other = Project::new();
+    fs::write(other.0.join("other.tex"), "Outside").unwrap();
+    std::os::unix::fs::symlink(other.0.join("other.tex"), project.0.join("linked.tex")).unwrap();
+    let result = project.build(
+        "root.tex",
+        r"\documentclass{article}\begin{document}\input{linked}\end{document}",
+    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("inside the project directory"));
+    assert!(!project.0.join("root.pdf").exists());
+}
+
+#[test]
+fn unused_pdf_fonts_and_the_symbol_map_are_omitted() {
+    let project = Project::new();
+    assert!(project
+        .build(
+            "plain.tex",
+            r"\documentclass{article}\begin{document}Plain.\end{document}"
+        )
+        .status
+        .success());
+    let pdf = project.pdf("plain.pdf");
+    assert_eq!(pdf.matches("/BaseFont /").count(), 1);
+    assert!(pdf.contains("/BaseFont /Times-Roman"));
+    assert!(!pdf.contains("begincmap"));
+}
+
+#[test]
+fn malformed_image_preserves_the_last_build() {
+    let project = Project::new();
+    let source = r"\documentclass{article}\usepackage{graphicx}\begin{document}\includegraphics{badge}\end{document}";
+    let path = project.0.join("badge.png");
+    fs::write(&path, include_bytes!("fixtures/documents/parts/signal.png")).unwrap();
+    assert!(project.build("image.tex", source).status.success());
+    let previous = fs::read(project.0.join("image.pdf")).unwrap();
+    fs::write(&path, b"truncated").unwrap();
+    let result = project.build("image.tex", source);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("badge.png"));
+    assert_eq!(fs::read(project.0.join("image.pdf")).unwrap(), previous);
 }

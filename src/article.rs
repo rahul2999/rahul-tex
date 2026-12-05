@@ -2,7 +2,27 @@ use crate::input::{Error, Input, Result, Token};
 use crate::layout::Block;
 use std::collections::HashMap;
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Class {
+    #[default]
+    Article,
+    Report,
+    Book,
+    Letter,
+    Beamer,
+}
+impl Class {
+    pub fn chapters(self) -> bool {
+        matches!(self, Self::Book | Self::Report)
+    }
+}
 pub struct Article {
+    pub class: Class,
+    pub fields: HashMap<String, Vec<Token>>,
+    pub graphics: bool,
+    pub images: crate::graphics::Images,
+    pub number_pages: bool,
+    pub recto_chapters: bool,
     pub width: f64,
     pub height: f64,
     pub size: f64,
@@ -28,6 +48,12 @@ pub struct Article {
 impl Default for Article {
     fn default() -> Self {
         Self {
+            class: Class::Article,
+            fields: HashMap::new(),
+            recto_chapters: false,
+            graphics: false,
+            images: Default::default(),
+            number_pages: false,
             width: 612.,
             height: 792.,
             size: 12.,
@@ -110,9 +136,9 @@ fn settings(s: &str, at: usize) -> Result<Vec<(&str, &str)>> {
     Ok(pairs)
 }
 
-pub struct Macro<'a> {
+pub struct Macro {
     pub count: usize,
-    pub body: Vec<Token<'a>>,
+    pub body: Vec<Token>,
 }
 
 impl Article {
@@ -130,16 +156,45 @@ impl Article {
         };
         sizes[index] * 72. / 72.27
     }
-    pub fn preamble<'a>(
-        &mut self,
-        i: &mut Input<'a>,
-        macros: &mut HashMap<String, Macro<'a>>,
-    ) -> Result<()> {
+    pub fn preamble(&mut self, i: &mut Input, macros: &mut HashMap<String, Macro>) -> Result<()> {
         i.spaces();
         i.expect("\\documentclass")?;
-        for opt in i.options()?.split(',').map(str::trim) {
+        let options = i.options()?;
+        let class = i.argument()?;
+        self.class = match class.as_str() {
+            "article" => Class::Article,
+            "book" => Class::Book,
+            "report" => Class::Report,
+            "letter" => Class::Letter,
+            "beamer" => Class::Beamer,
+            _ => return Err(i.error(format!("unsupported document class {class}"))),
+        };
+        self.number_pages = self.class.chapters();
+        if self.class != Class::Article {
+            self.size = 10.;
+        }
+        if self.class == Class::Beamer {
+            self.size = 11.;
+            self.width = 128. * 72. / 25.4;
+            self.height = 96. * 72. / 25.4;
+            self.left = 28.;
+            self.right = 28.;
+            self.top = 18.;
+            self.bottom = 18.;
+        }
+        let mut two_sided = class == "book";
+        let mut open_right = class == "book";
+        for opt in options.split(',').map(str::trim) {
             match opt {
                 "" => (),
+                "aspectratio=169" if self.class == Class::Beamer => {
+                    self.width = 160. * 72. / 25.4;
+                    self.height = 90. * 72. / 25.4;
+                }
+                "oneside" => two_sided = false,
+                "twoside" if self.class.chapters() => two_sided = true,
+                "openright" if self.class.chapters() => open_right = true,
+                "openany" if self.class.chapters() => open_right = false,
                 "10pt" => self.size = 10.,
                 "11pt" => self.size = 11.,
                 "12pt" => self.size = 12.,
@@ -151,12 +206,10 @@ impl Article {
                     self.width = 612.;
                     self.height = 792.;
                 }
-                _ => return Err(i.error(format!("unsupported article option {opt}"))),
+                _ => return Err(i.error(format!("unsupported {class} option {opt}"))),
             }
         }
-        if i.argument()? != "article" {
-            return Err(i.error("expected article class"));
-        }
+        self.recto_chapters = two_sided && open_right;
         let mut colors = HashMap::from([
             ("blue".to_owned(), [0, 0, 255]),
             ("black".to_owned(), [0, 0, 0]),
@@ -164,18 +217,46 @@ impl Article {
         loop {
             i.spaces();
             let t = i.pop()?;
-            match t.text {
+            match i.text(t).to_owned().as_str() {
+                cmd @ ("\\title" | "\\author" | "\\date") => {
+                    if self.class == Class::Beamer {
+                        i.options()?;
+                    }
+                    self.fields.insert(cmd.into(), i.group()?);
+                }
+                cmd @ ("\\address" | "\\signature") if self.class == Class::Letter => {
+                    self.fields.insert(cmd.into(), i.group()?);
+                }
+                cmd @ ("\\subtitle" | "\\institute") if self.class == Class::Beamer => {
+                    i.options()?;
+                    self.fields.insert(cmd.into(), i.group()?);
+                }
+                "\\input" => i.input_file(t.at, false)?,
                 "\\begin" if i.argument()? == "document" => break,
-                "\\usepackage" => {
+                "\\NeedsTeXFormat" => {
+                    if i.argument()? != "LaTeX2e" || !i.options()?.is_empty() {
+                        return Err(Error::new(t.at, "unsupported LaTeX format requirement"));
+                    }
+                }
+                "\\ProvidesPackage" => {
+                    i.group()?;
+                    i.options()?;
+                }
+                "\\usepackage" | "\\RequirePackage" => {
                     let opts = i.options()?;
-                    for name in i.argument()?.split(',').map(str::trim) {
+                    let names = i.argument()?;
+                    for name in names.split(',').map(str::trim) {
                         match name {
+                            "graphicx" if opts.is_empty() => self.graphics = true,
                             "geometry" => self.geometry(&opts, t.at)?,
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),
                             "lmodern" if opts.is_empty() => self.latin_modern = true,
                             "setspace" | "url" | "hyperref" | "pdfpages" | "enumitem"
                             | "fontawesome5"
                                 if opts.is_empty() => {}
+                            _ if opts.is_empty()
+                                && !names.contains(',')
+                                && i.local_package(name, t.at)? => {}
                             _ => {
                                 return Err(Error::new(
                                     t.at,
@@ -193,7 +274,11 @@ impl Article {
                         ));
                     }
                 }
-                "\\pagestyle" if i.argument()? == "empty" => (),
+                "\\pagestyle" => match i.argument()?.as_str() {
+                    "plain" => self.number_pages = true,
+                    "empty" => self.number_pages = false,
+                    _ => return Err(Error::new(t.at, "unsupported page style")),
+                },
                 "\\setstretch" => {
                     self.stretch = i
                         .argument()?

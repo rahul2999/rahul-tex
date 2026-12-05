@@ -1,11 +1,13 @@
 mod article;
 mod fonts;
+mod graphics;
 mod hyphenation;
 mod icons;
 mod input;
 mod layout;
 mod parser;
 mod pdf;
+mod structure;
 mod widths;
 
 use std::env;
@@ -49,12 +51,9 @@ fn build(path: &Path) -> Result<PathBuf, String> {
         return Err(format!("{}: expected a .tex or .rv source", path.display()));
     }
     let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let article = parser::parse(&source).map_err(|error| {
-        let prefix = &source[..error.offset];
-        let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
-        let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
-        format!("{}:{line}:{column}: {}", path.display(), error.message)
-    })?;
+    let mut input =
+        input::Input::new(path, source).map_err(|e| format!("{}: {e}", path.display()))?;
+    let article = parser::parse(&mut input).map_err(|error| input.diagnostic(error))?;
     let output = path.with_extension("pdf");
     if let (Ok(input), Ok(existing)) = (path.canonicalize(), output.canonicalize()) {
         if input == existing {
@@ -81,7 +80,11 @@ fn main() -> ExitCode {
             include_str!("../assets/icons/NOTICE.md"),
             include_str!("../assets/icons/LICENSE.txt"),
             hyphenation::notice(),
-            include_str!("../assets/compression-licenses.txt")
+            concat!(
+                include_str!("../assets/compression-licenses.txt"),
+                "\n",
+                include_str!("../assets/png-licenses.txt")
+            )
         ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),
         [cmd, path] if cmd == "build" => match build(Path::new(path)) {

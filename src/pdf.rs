@@ -32,11 +32,29 @@ fn metadata(s: &str) -> String {
     hex.push('>');
     hex
 }
+fn standard_resource(face: Face) -> usize {
+    match face {
+        Face::Roman => 1,
+        Face::Bold => 2,
+        Face::Italic => 3,
+        Face::Mono => 4,
+        Face::BoldItalic => 5,
+        Face::Symbol => 6,
+    }
+}
+
 fn content(page: &Page, a: &Article) -> String {
     let mut stream = String::new();
     for m in page {
         let (x, y) = (m.x, m.y);
         match &m.mark {
+            Mark::Image { id, width, height } => {
+                writeln!(
+                    stream,
+                    "q {width:.3} 0 0 {height:.3} {x:.3} {y:.3} cm /Im{id} Do Q"
+                )
+                .unwrap();
+            }
             Mark::Rule { width, thickness } => {
                 writeln!(
                     stream,
@@ -66,17 +84,8 @@ fn content(page: &Page, a: &Article) -> String {
                     )
                     .unwrap();
                 } else {
-                    let font = latin_modern(*style).map_or_else(
-                        || match style.face {
-                            Face::Roman => 1,
-                            Face::Bold => 2,
-                            Face::Italic => 3,
-                            Face::Mono => 4,
-                            Face::BoldItalic => 5,
-                            Face::Symbol => 6,
-                        },
-                        |f| f.resource,
-                    );
+                    let font = latin_modern(*style)
+                        .map_or_else(|| standard_resource(style.face), |f| f.resource);
                     let spacing = if *word_spacing == 0. {
                         String::new()
                     } else {
@@ -155,26 +164,8 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         "Times-BoldItalic",
         "Symbol",
     ];
-    let cmap_id = objects.len() + standard_fonts.len() + 1;
-    let symbol_encoding = format!("/ToUnicode {cmap_id} 0 R");
-    for font in standard_fonts {
-        let encoding = if font == "Symbol" {
-            symbol_encoding.as_str()
-        } else {
-            "/Encoding /WinAnsiEncoding"
-        };
-        objects.push(
-            format!("<< /Type /Font /Subtype /Type1 /BaseFont /{font} {encoding} >>").into_bytes(),
-        );
-    }
-    objects.push(
-        format!(
-            "<< /Length {} >>\nstream\n{SYMBOL_MAP}endstream",
-            SYMBOL_MAP.len()
-        )
-        .into_bytes(),
-    );
-    let mut resources = String::from("/F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 7 0 R /F6 8 0 R");
+    let mut standard = [false; 6];
+    let mut resources = String::new();
     let mut embedded = BTreeMap::new();
     let mut uses_icons = false;
     for mark in pages.iter().flatten() {
@@ -186,8 +177,32 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                     .entry(font.resource)
                     .or_insert_with(|| (font, BTreeSet::new()));
                 codes.extend(text.chars().map(|c| (Font::index(c) + 32) as u8));
+            } else {
+                standard[standard_resource(style.face) - 1] = true;
             }
         }
+    }
+    for (i, font) in standard_fonts
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| standard[*i])
+    {
+        let encoding = if *font == "Symbol" {
+            objects.push(
+                format!(
+                    "<< /Length {} >>\nstream\n{SYMBOL_MAP}endstream",
+                    SYMBOL_MAP.len()
+                )
+                .into_bytes(),
+            );
+            format!("/ToUnicode {} 0 R", objects.len())
+        } else {
+            "/Encoding /WinAnsiEncoding".to_owned()
+        };
+        objects.push(
+            format!("<< /Type /Font /Subtype /Type1 /BaseFont /{font} {encoding} >>").into_bytes(),
+        );
+        write!(resources, " /F{} {} 0 R", i + 1, objects.len()).unwrap();
     }
     for (resource, (font, codes)) in embedded {
         write!(
@@ -196,6 +211,34 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
             embed_font(&mut objects, font, &codes)
         )
         .unwrap();
+    }
+    let mut images = String::new();
+    for (i, image) in a.images.items.iter().enumerate() {
+        let attrs = format!(
+            " /Type /XObject /Subtype /Image /Width {} /Height {} /BitsPerComponent 8",
+            image.width, image.height
+        );
+        let mut mask = String::new();
+        if !image.alpha.is_empty() {
+            objects.push(stream_object(
+                &image.alpha,
+                &format!("{attrs} /ColorSpace /DeviceGray"),
+            ));
+            mask = format!(" /SMask {} 0 R", objects.len());
+        }
+        let space = if image.gray {
+            "/DeviceGray"
+        } else {
+            "/DeviceRGB"
+        };
+        objects.push(stream_object(
+            &image.pixels,
+            &format!("{attrs} /ColorSpace {space}{mask}"),
+        ));
+        write!(images, " /Im{i} {} 0 R", objects.len()).unwrap();
+    }
+    if !images.is_empty() {
+        images = format!(" /XObject <<{images} >>");
     }
     let mut kids = String::new();
     for page in pages {
@@ -229,7 +272,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     }
     objects[1] = format!(
         "<< /Type /Pages /Kids [{kids}] /Count {} /MediaBox [0 0 {:.3} {:.3}] \
-         /Resources << /Font << {resources} >> >> >>",
+         /Resources << /Font << {resources} >>{images} >> >>",
         pages.len(),
         a.width,
         a.height

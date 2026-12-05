@@ -56,7 +56,7 @@ pub fn inspect_pdf(bytes: &[u8]) -> String {
         } else {
             encoded.to_vec()
         };
-        if !header.contains("/Type1C") {
+        if !header.contains("/Type1C") && !header.contains("/Subtype /Image") {
             text.push_str(std::str::from_utf8(&decoded).unwrap());
             text.push('\n');
         }

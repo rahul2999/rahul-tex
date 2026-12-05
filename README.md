@@ -1,6 +1,6 @@
 # Rahul TeX
 
-Rahul TeX is a standalone Rust CLI that compiles a small subset of LaTeX to selectable-text PDFs. Both `.tex` and `.rv` use the same compiler. The CLI runs offline. Its fonts and compression library are bundled into the executable.
+Rahul TeX is a standalone Rust CLI that compiles a small subset of LaTeX to selectable-text PDFs. Both `.tex` and `.rv` use the same compiler. The CLI runs offline. The executable includes its fonts, PDF compression, and PNG decoder.
 
 ## Build and run
 
@@ -19,18 +19,20 @@ Each command writes `examples/hello.pdf`. Pass another source path to write a PD
 
 ## Supported LaTeX
 
-Use the same source syntax in `.tex` and `.rv` files.
+Use the same source syntax in `.tex` and `.rv` files. The [compatibility guide](docs/compatibility.md) includes buildable examples for articles, books, reports, research papers, CVs, letters, slides, tables, and PNG graphics.
 
 | Feature | Supported syntax |
 | --- | --- |
 | Article setup | `article` with `10pt`, `11pt`, or `12pt` and `a4paper` or `letterpaper`. The default is 12 pt on US Letter. Use `geometry` for individual margins or a common `margin`. |
-| Text | Blank-line paragraphs, explicit line breaks, unnumbered sections, bold, italic, monospace, scoped size changes, printable ASCII, and the typographic apostrophe. |
-| Layout | `itemize` lists, `\setlist[itemize]` spacing and margins, `\setstretch`, `\vspace`, `\hrule`, and `\hfill`. Two top-aligned minipages separated by `\hfill` can share a row when their fractions of `\textwidth` fit. |
+| Text | Blank-line paragraphs, explicit line breaks, numbered and unnumbered sections, bold, italic, scoped emphasis, monospace, scoped size changes, printable ASCII, and the typographic apostrophe. |
+| Layout | Bulleted and numbered lists, `\setlist[itemize]` spacing and margins, `\setstretch`, `\vspace`, `\hrule`, and `\hfill`. Two top-aligned minipages separated by `\hfill` can share a row when their fractions of `\textwidth` fit. |
 | Macros | Preamble `\newcommand` definitions with up to nine required braced arguments, including nested calls. |
 | Links | `\href{target}{label}` for HTTP, HTTPS, email, and telephone links. `\hypersetup` sets PDF title, author, and link colors. `\definecolor` accepts six-digit HTML colors. |
-| Math | Inline `$...$` and display `\[...\]` support letters, digits, parentheses, basic arithmetic, alphanumeric superscripts, and `\geq`. |
+| Math | Inline `$...$` or `\(...\)` and display `\[...\]` support letters, digits, parentheses, basic arithmetic, alphanumeric superscripts or subscripts, and `\geq`. |
 
-The compiler implements these features directly. It accepts declarations for `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8), `lmodern`, `fontawesome5`, and `pdfpages`. With `\usepackage{lmodern}`, the CLI embeds a subset of each Latin Modern face containing the glyphs used across the document. It compresses the font and page streams when this reduces their size. Other articles use standard PDF fonts. The compiler chooses line breaks across each paragraph using adjustable word spacing. It tries whole words first and uses bundled US English hyphenation patterns when needed. Vertical layout accounts for glyph heights, descenders, and signed skips. The four supported Font Awesome icons render as vector artwork. External package loading, PDF inclusion, and general Unicode typesetting are outside the current subset.
+The compiler implements these features directly. It accepts declarations for `graphicx` (PNG), `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8), `lmodern`, `fontawesome5`, and `pdfpages`. With `\usepackage{lmodern}`, the CLI embeds a subset of each Latin Modern face containing the glyphs used across the document. It compresses the font and page streams when this reduces their size. Other articles use standard PDF fonts. The compiler chooses line breaks across each paragraph using adjustable word spacing. It tries whole words first and uses bundled US English hyphenation patterns when needed. Vertical layout accounts for glyph heights, descenders, and signed skips. The four supported Font Awesome icons render as vector artwork. Project-local style files can use the supported preamble commands. Arbitrary TeX packages, PDF inclusion, and general Unicode typesetting are outside the current subset.
+
+Use `\input` and `\include` for multi-file projects. Numbered headings and list items can be labeled and referenced in the same build. `\cite` resolves numeric references to inline bibliography entries.
 
 Run `cargo test --locked --offline` to check both input formats and the PDF output.
 
