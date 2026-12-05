@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added offline Latin Modern font embedding and Font Awesome vector icons. Corrected article font sizes, line spacing, paragraph justification, and top-aligned minipage placement.
+
 - Added article paper and type sizes, page margins, parameterized macros, styled lists and minipages, and clickable PDF links with document metadata.
 
 - Added the standalone Rust build command for article documents in the example subset, with selectable PDF text, basic display math, and source diagnostics.

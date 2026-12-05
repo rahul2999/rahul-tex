@@ -11,7 +11,9 @@ struct Flow {
 
 impl Flow {
     fn flush(&mut self) {
-        while self.text.last().is_some_and(|g| g.c == ' ') {
+        // End a paragraph by discarding its final glue node. Separate groups can
+        // contribute distinct spaces, including after the last word on a filled line.
+        if self.text.last().is_some_and(|g| g.c == ' ') {
             self.text.pop();
         }
         if !self.text.is_empty() {
@@ -24,7 +26,7 @@ impl Flow {
         self.blocks.push(b);
     }
     fn space(&mut self, style: Style) {
-        if self.text.last().is_some_and(|g| !matches!(g.c, ' ' | '\t')) {
+        if self.text.last().is_some_and(|g| g.c != '\t') {
             self.text.push(Glyph::new(' ', style));
         }
     }
@@ -175,13 +177,7 @@ impl Parser<'_> {
                     self.group(flow, Style { face, ..style }, depth)?;
                 }
                 "\\Large" | "\\LARGE" | "\\small" | "\\normalsize" => {
-                    style.size = self.article.size
-                        * match t.text {
-                            "\\Large" => 1.44,
-                            "\\LARGE" => 1.728,
-                            "\\small" => 0.91,
-                            _ => 1.,
-                        };
+                    style.size = self.article.font_size(t.text);
                     self.input.eat(" ");
                 }
                 "\\bfseries" => {
@@ -308,8 +304,9 @@ pub fn parse(source: &str) -> Result<Article> {
     };
     p.article.preamble(&mut p.input, &mut p.macros)?;
     let style = Style {
+        latin_modern: p.article.latin_modern,
         face: Face::Roman,
-        size: p.article.size,
+        size: p.article.font_size("\\normalsize"),
         link: None,
     };
     let mut flow = Flow::default();

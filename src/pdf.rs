@@ -1,7 +1,9 @@
 //! A small PDF backend for standard fonts, vector decorations and URI annotations.
 use crate::article::Article;
+use crate::fonts::{latin_modern, Font};
 use crate::layout::{icon, Face, Mark, Page};
 use std::fmt::Write;
+use std::io::Write as IoWrite;
 
 fn literal(s: &str) -> String {
     let mut escaped = String::from("(");
@@ -28,15 +30,6 @@ fn metadata(s: &str) -> String {
     hex.push('>');
     hex
 }
-fn icon_path(c: char) -> &'static str {
-    match c {
-        '✉' => "0.4 1.2 9.2 7 re S 0.6 8 m 5 4 l 9.4 8 l S",
-        '🌐' => "5 0.5 m 11 0.5 11 9.5 5 9.5 c -1 9.5 -1 0.5 5 0.5 c S 5 0.5 m 2.4 3 2.4 7 5 9.5 c 7.6 7 7.6 3 5 0.5 c S 0.5 5 m 9.5 5 l S",
-        '☎' => "1 8.5 m 1.6 9.5 2.5 9.7 3.1 9.2 c 4.5 7.1 l 3.6 5.9 l 4.5 4 5.9 2.9 7.1 2.8 c 8.1 4 l 9.8 2.4 l 9.4 0.7 8.2 0.1 7 0.5 c 3.6 1.6 0.5 5.2 1 8.5 c f",
-        _ => "0.5 0.5 9 9 re S BT /F2 7 Tf 1 0 0 1 2 2 Tm (in) Tj ET",
-    }
-}
-
 fn content(page: &Page, a: &Article) -> String {
     let mut stream = String::new();
     for m in page {
@@ -50,32 +43,46 @@ fn content(page: &Page, a: &Article) -> String {
                 )
                 .unwrap();
             }
-            Mark::Text { style, text, .. } => {
+            Mark::Text {
+                style,
+                text,
+                word_spacing,
+                ..
+            } => {
                 stream.push_str("q\n");
                 if style.link.is_some() && a.color_links {
                     let [r, g, b] = a.link_color.map(|v| f64::from(v) / 255.);
                     writeln!(stream, "{r:.4} {g:.4} {b:.4} rg {r:.4} {g:.4} {b:.4} RG").unwrap();
                 }
-                if let Some(c) = text.chars().next().filter(|&c| icon(c)) {
-                    let s = style.size / 10.;
+                if let Some(icon) = text.chars().next().and_then(crate::icons::lookup) {
+                    let scale = style.size / 512.;
+                    let top = y + 448. * scale;
                     writeln!(
                         stream,
-                        "{s:.3} 0 0 {s:.3} {x:.3} {y:.3} cm 0.65 w {}",
-                        icon_path(c)
+                        "{scale:.8} 0 0 -{scale:.8} {x:.3} {top:.3} cm\n{}",
+                        icon.path
                     )
                     .unwrap();
                 } else {
-                    let font = match style.face {
-                        Face::Roman => 1,
-                        Face::Bold => 2,
-                        Face::Italic => 3,
-                        Face::Mono => 4,
-                        Face::BoldItalic => 5,
-                        Face::Symbol => 6,
+                    let font = latin_modern(*style).map_or_else(
+                        || match style.face {
+                            Face::Roman => 1,
+                            Face::Bold => 2,
+                            Face::Italic => 3,
+                            Face::Mono => 4,
+                            Face::BoldItalic => 5,
+                            Face::Symbol => 6,
+                        },
+                        |f| f.resource,
+                    );
+                    let spacing = if *word_spacing == 0. {
+                        String::new()
+                    } else {
+                        format!("{word_spacing:.5} Tw ")
                     };
                     writeln!(
                         stream,
-                        "BT /F{font} {:.3} Tf 1 0 0 1 {x:.3} {y:.3} Tm {} Tj ET",
+                        "BT {spacing}/F{font} {:.3} Tf 1 0 0 1 {x:.3} {y:.3} Tm {} Tj ET",
                         style.size,
                         literal(text)
                     )
@@ -88,27 +95,95 @@ fn content(page: &Page, a: &Article) -> String {
     stream
 }
 
+/// PDF embeds the three PFB payloads without their six-byte record headers.
+fn embed_font(objects: &mut Vec<Vec<u8>>, font: &Font) -> usize {
+    let [clear, encrypted, trailer] = font.segments;
+    let size = clear + encrypted + trailer;
+    let program_id = objects.len() + 1;
+    let mut stream = format!(
+        "<< /Length {size} /Length1 {clear} /Length2 {encrypted} /Length3 {trailer} >>\nstream\n"
+    )
+    .into_bytes();
+    let mut start = 0;
+    for len in font.segments {
+        start += 6;
+        stream.extend_from_slice(&font.program[start..start + len]);
+        start += len;
+    }
+    stream.extend_from_slice(b"\nendstream");
+    objects.push(stream);
+    let descriptor_id = objects.len() + 1;
+    let name = font.name;
+    objects.push(
+        format!(
+            "<< /Type /FontDescriptor /FontName /{name} {} /FontFile {program_id} 0 R >>",
+            font.descriptor
+        )
+        .into_bytes(),
+    );
+    let widths = font
+        .widths
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(" ");
+    objects.push(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 149 /Widths [{widths}] /FontDescriptor {descriptor_id} 0 R >>").into_bytes());
+    objects.len()
+}
+
 pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
-    let mut objects = vec![
-        String::from("<< /Type /Catalog /Pages 2 0 R >>"),
-        String::new(),
-    ];
-    for font in [
+    let mut objects = vec![b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(), Vec::new()];
+    // The supported Symbol operator uses a non-Unicode PDF character code.
+    const SYMBOL_MAP: &str = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+        /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
+        /CMapName /RahulTeXSymbol def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n\
+        1 beginbfchar\n<B3> <2265>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend end\n";
+    let standard_fonts = [
         "Times-Roman",
         "Times-Bold",
         "Times-Italic",
         "Courier",
         "Times-BoldItalic",
         "Symbol",
-    ] {
+    ];
+    let cmap_id = objects.len() + standard_fonts.len() + 1;
+    let symbol_encoding = format!("/ToUnicode {cmap_id} 0 R");
+    for font in standard_fonts {
         let encoding = if font == "Symbol" {
-            ""
+            symbol_encoding.as_str()
         } else {
             "/Encoding /WinAnsiEncoding"
         };
-        objects.push(format!(
-            "<< /Type /Font /Subtype /Type1 /BaseFont /{font} {encoding} >>"
-        ));
+        objects.push(
+            format!("<< /Type /Font /Subtype /Type1 /BaseFont /{font} {encoding} >>").into_bytes(),
+        );
+    }
+    objects.push(
+        format!(
+            "<< /Length {} >>\nstream\n{SYMBOL_MAP}endstream",
+            SYMBOL_MAP.len()
+        )
+        .into_bytes(),
+    );
+    let mut resources = String::from("/F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 7 0 R /F6 8 0 R");
+    let mut embedded = std::collections::BTreeMap::new();
+    let mut uses_icons = false;
+    for mark in pages.iter().flatten() {
+        if let Mark::Text { style, text, .. } = &mark.mark {
+            if text.chars().next().is_some_and(icon) {
+                uses_icons = true;
+            } else if let Some(font) = latin_modern(*style) {
+                embedded.insert(font.resource, font);
+            }
+        }
+    }
+    for (resource, font) in embedded {
+        write!(
+            resources,
+            " /F{resource} {} 0 R",
+            embed_font(&mut objects, font)
+        )
+        .unwrap();
     }
     let mut kids = String::new();
     for page in pages {
@@ -125,38 +200,53 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                     objects.push(format!(
                         "<< /Type /Annot /Subtype /Link /Rect [{left:.3} {bottom:.3} {right:.3} {top:.3}] \
                          /Border [0 0 0] /A << /S /URI /URI {target} >> >>"
-                    ));
+                    ).into_bytes());
                 }
             }
         }
         let id = objects.len() + 1;
         write!(kids, "{id} 0 R ").unwrap();
-        objects.push(format!(
-            "<< /Type /Page /Parent 2 0 R /Contents {} 0 R /Annots [{annots}] >>",
-            id + 1
-        ));
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /Contents {} 0 R /Annots [{annots}] >>",
+                id + 1
+            )
+            .into_bytes(),
+        );
         let stream = content(page, a);
-        objects.push(format!(
-            "<< /Length {} >>\nstream\n{stream}endstream",
-            stream.len()
-        ));
+        objects.push(
+            format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len()).into_bytes(),
+        );
     }
     objects[1] = format!(
         "<< /Type /Pages /Kids [{kids}] /Count {} /MediaBox [0 0 {:.3} {:.3}] \
-         /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 7 0 R /F6 8 0 R >> >> >>",
-        pages.len(), a.width, a.height
+         /Resources << /Font << {resources} >> >> >>",
+        pages.len(),
+        a.width,
+        a.height
+    )
+    .into_bytes();
+    let credits = if uses_icons {
+        "/IconCredits (Icons adapted from Font Awesome Free 5.15.4 by Fonticons, Inc., https://fontawesome.com/, under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)"
+    } else {
+        ""
+    };
+    objects.push(
+        format!(
+            "<< /Title {} /Author {} /Producer (Rahul TeX) {credits} >>",
+            metadata(&a.title),
+            metadata(&a.author)
+        )
+        .into_bytes(),
     );
-    objects.push(format!(
-        "<< /Title {} /Author {} /Producer (Rahul TeX) >>",
-        metadata(&a.title),
-        metadata(&a.author)
-    ));
     let info = objects.len();
-    let mut doc = String::from("%PDF-1.4\n");
+    let mut doc = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
     for (i, obj) in objects.iter().enumerate() {
         offsets.push(doc.len());
-        writeln!(doc, "{} 0 obj\n{obj}\nendobj", i + 1).unwrap();
+        writeln!(doc, "{} 0 obj", i + 1).unwrap();
+        doc.extend(obj);
+        doc.extend_from_slice(b"\nendobj\n");
     }
     let xref = doc.len();
     let count = offsets.len() + 1;
@@ -169,5 +259,5 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         "trailer\n<< /Size {count} /Root 1 0 R /Info {info} 0 R >>\nstartxref\n{xref}\n%%EOF"
     )
     .unwrap();
-    doc.into_bytes()
+    doc
 }

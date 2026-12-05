@@ -28,6 +28,7 @@ impl Face {
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Style {
+    pub latin_modern: bool,
     pub face: Face,
     pub size: f64,
     pub link: Option<usize>,
@@ -39,7 +40,7 @@ pub struct Glyph {
     pub raised: bool,
 }
 pub fn icon(c: char) -> bool {
-    matches!(c, '🌐' | 'ⓘ' | '✉' | '☎')
+    crate::icons::lookup(c).is_some()
 }
 impl Glyph {
     pub fn new(c: char, style: Style) -> Self {
@@ -62,14 +63,38 @@ impl Glyph {
     fn size(self) -> f64 {
         self.style.size * if self.raised { 0.7 } else { 1. }
     }
+    fn vertical_bounds(self) -> (f64, f64) {
+        let (above, below) = match (self.c, crate::fonts::latin_modern(self.style)) {
+            ('\t' | ' ', _) => (0, 0),
+            (c, _) if icon(c) => (750, 100),
+            ('≥', _) => (650, 0),
+            (c, Some(font)) => {
+                let i = crate::fonts::Font::index(c);
+                (font.above[i], font.below[i])
+            }
+            (c, None) => (700, if "gjpqy()".contains(c) { 210 } else { 0 }),
+        };
+        let rise = if self.raised {
+            self.style.size * 0.45
+        } else {
+            0.
+        };
+        (
+            f64::from(above) * self.size() / 1000. + rise,
+            (f64::from(below) * self.size() / 1000. - rise).max(0.),
+        )
+    }
     fn width(self) -> f64 {
-        let units = match self.c {
-            '\t' => 0,
-            '•' => 350,
-            '’' => 333,
-            '≥' => 549,
-            c if icon(c) => 1000,
-            c => {
+        if let Some(icon) = crate::icons::lookup(self.c) {
+            return icon.width * self.size() / 512.;
+        }
+        let units = match (self.c, crate::fonts::latin_modern(self.style)) {
+            ('\t', _) => 0,
+            ('≥', _) => 549,
+            (c, Some(font)) => font.widths[crate::fonts::Font::index(c)],
+            ('•', None) => 350,
+            ('’', None) => 333,
+            (c, None) => {
                 let i = c as usize - 32;
                 match self.style.face {
                     Face::Roman => widths::ROMAN[i],
@@ -100,6 +125,7 @@ pub enum Mark {
         style: Style,
         text: String,
         width: f64,
+        word_spacing: f64,
     },
     Rule {
         width: f64,
@@ -116,16 +142,49 @@ pub type Page = Vec<Positioned>;
 // Coordinates inside a row are measured from its top edge, positive downwards.
 enum Row {
     Gap(f64),
-    Ink { height: f64, marks: Page },
+    Ink {
+        height: f64,
+        baseline: Option<f64>,
+        marks: Page,
+    },
 }
-fn line(glyphs: &[Glyph], x: f64, width: f64, stretch: f64, centered: bool) -> Row {
+fn baseline_skip(size: f64) -> f64 {
+    let pt = 72. / 72.27;
+    let points = size / pt;
+    let skip = if points <= 10.01 {
+        12.
+    } else if points <= 11.01 {
+        13.6
+    } else if points <= 12.01 {
+        14.5
+    } else if points <= 14.41 {
+        18.
+    } else if points <= 17.29 {
+        22.
+    } else {
+        points * 1.2
+    };
+    skip * pt
+}
+
+fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> Row {
     let natural: f64 = glyphs.iter().map(|g| g.width()).sum();
     let fills = glyphs.iter().filter(|g| g.c == '\t').count();
     let extra = (width - natural).max(0.);
     let glue = extra / fills.max(1) as f64;
+    let spaces = glyphs.iter().filter(|g| g.c == ' ').count();
+    let word_spacing = if spaces > 0 && fills == 0 && !centered && (justify || natural > width) {
+        (width - natural) / spaces as f64
+    } else {
+        0.
+    };
     let mut x = x + if centered { extra / 2. } else { 0. };
-    let size = glyphs.iter().map(|g| g.style.size).fold(0., f64::max);
-    let baseline = size * 0.83;
+    let (baseline, depth) = glyphs
+        .iter()
+        .map(|g| g.vertical_bounds())
+        .fold((0_f64, 0_f64), |(a, d), (above, below)| {
+            (a.max(above), d.max(below))
+        });
     let mut marks = Vec::new();
     let mut glyphs = glyphs.iter().copied().peekable();
     while let Some(g) = glyphs.next() {
@@ -143,6 +202,7 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, stretch: f64, centered: bool) -> R
                 advance += next.width();
             }
         }
+        advance += word_spacing * text.bytes().filter(|&c| c == b' ').count() as f64;
         let style = Style {
             size: g.size(),
             ..g.style
@@ -155,12 +215,14 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, stretch: f64, centered: bool) -> R
                 style,
                 text,
                 width: advance,
+                word_spacing,
             },
         });
         x += advance;
     }
     Row::Ink {
-        height: size * (1.24 * stretch).max(1.04),
+        height: baseline + depth,
+        baseline: Some(baseline),
         marks,
     }
 }
@@ -169,7 +231,6 @@ fn wrap(
     glyphs: &[Glyph],
     x: f64,
     width: f64,
-    stretch: f64,
     display: bool,
     rows: &mut Vec<Row>,
 ) -> Result<(), &'static str> {
@@ -181,13 +242,17 @@ fn wrap(
         rest = &rest[start..];
         let mut measured = 0.;
         let mut last_space = None;
+        let mut shrink = 0.;
         let mut n = rest.len();
         for (idx, g) in rest.iter().enumerate() {
             if g.c == ' ' {
                 last_space = Some(idx);
+                if !display {
+                    shrink += g.width() / 3.;
+                }
             }
             measured += g.width();
-            if measured > width {
+            if measured - shrink > width {
                 if display {
                     return Err("display equation is too wide for a page");
                 }
@@ -198,34 +263,75 @@ fn wrap(
                 break;
             }
         }
-        rows.push(line(&rest[..n], x, width, stretch, display));
+        rows.push(line(&rest[..n], x, width, display, n < rest.len()));
         rest = &rest[n..];
     }
     Ok(())
 }
 
-fn pack(rows: Vec<Row>) -> (f64, Page) {
-    let mut y = 0.;
+// Interline glue depends on the actual ink on both sides of a baseline.
+// A rule clears the preceding depth. Explicit vertical skips remain signed.
+#[derive(Default)]
+struct Cursor {
+    used: f64,
+    gap: f64,
+    depth: Option<f64>,
+}
+impl Cursor {
+    fn next_top(&self, baseline: Option<f64>, leading: f64, topskip: f64) -> f64 {
+        let glue = match (self.depth, baseline) {
+            (Some(depth), Some(ascent)) => {
+                let available = leading - depth - ascent;
+                if available < 0. {
+                    72. / 72.27
+                } else {
+                    available
+                }
+            }
+            (None, Some(ascent)) if self.used == 0. => (topskip - ascent).max(0.),
+            _ => 0.,
+        };
+        (self.used + self.gap + glue).max(0.)
+    }
+    fn place(&mut self, top: f64, height: f64, baseline: Option<f64>) {
+        self.used = top + height;
+        self.gap = 0.;
+        self.depth = baseline.map(|b| height - b);
+    }
+}
+
+fn pack(rows: Vec<Row>, leading: f64) -> (f64, Option<f64>, Page) {
+    let mut cursor = Cursor::default();
+    // A top-aligned TeX box takes its reference point from the first node.
+    // When it starts with vertical glue, that reference is the top of the box.
+    let starts_with_glue = matches!(rows.first(), Some(Row::Gap(_)));
+    let mut first = None;
     let mut marks = vec![];
-    let mut gap: f64 = 0.;
     for row in rows {
         match row {
-            Row::Gap(g) => gap += g,
+            Row::Gap(g) => cursor.gap += g,
             Row::Ink {
                 height,
+                baseline,
                 marks: line,
             } => {
-                y += gap.max(0.);
-                gap = 0.;
+                let top = cursor.next_top(baseline, leading, 0.);
+                if marks.is_empty() {
+                    first = if starts_with_glue {
+                        Some(0.)
+                    } else {
+                        baseline.map(|b| top + b)
+                    };
+                }
                 marks.extend(line.into_iter().map(|mut m| {
-                    m.y += y;
+                    m.y += top;
                     m
                 }));
-                y += height;
+                cursor.place(top, height, baseline);
             }
         }
     }
-    (y + gap.max(0.), marks)
+    (cursor.used, first, marks)
 }
 
 fn is_fill(b: &Block) -> bool {
@@ -250,6 +356,7 @@ fn rows_for(
             Block::Gap(g) => rows.push(Row::Gap(*g)),
             Block::Rule(h) => rows.push(Row::Ink {
                 height: *h,
+                baseline: None,
                 marks: vec![Positioned {
                     x,
                     y: h / 2.,
@@ -262,12 +369,10 @@ fn rows_for(
             Block::Item => return Err("unexpected list item"),
             Block::Display(gs) => {
                 rows.push(Row::Gap(4.));
-                wrap(gs, x, width, a.stretch, true, &mut rows)?;
+                wrap(gs, x, width, true, &mut rows)?;
                 rows.push(Row::Gap(4.));
             }
-            Block::Text(gs) if !is_fill(&blocks[i]) => {
-                wrap(gs, x, width, a.stretch, false, &mut rows)?
-            }
+            Block::Text(gs) if !is_fill(&blocks[i]) => wrap(gs, x, width, false, &mut rows)?,
             Block::Text(_) => (),
             Block::List(contents) => {
                 let start = contents
@@ -292,7 +397,8 @@ fn rows_for(
                         body.iter_mut().find(|r| matches!(r, Row::Ink { .. }))
                     {
                         let style = Style {
-                            size: a.size,
+                            size: a.font_size("\\normalsize"),
+                            latin_modern: a.latin_modern,
                             face: Face::Roman,
                             link: None,
                         };
@@ -300,12 +406,13 @@ fn rows_for(
                         marks.insert(
                             0,
                             Positioned {
-                                x: x + a.list_indent - a.size * 0.85,
+                                x: x + a.list_indent - a.font_size("\\normalsize") * 1.28,
                                 y,
                                 mark: Mark::Text {
                                     style,
                                     text: "•".into(),
-                                    width: a.size * 0.35,
+                                    width: a.size * 0.5,
+                                    word_spacing: 0.,
                                 },
                             },
                         );
@@ -316,26 +423,46 @@ fn rows_for(
             }
             Block::Mini(frac, contents) => {
                 let left_width = width * frac;
-                let (mut height, mut marks) =
-                    pack(rows_for(contents, a, x, left_width, paragraph_gap)?);
+                let leading = baseline_skip(a.font_size("\\normalsize")) * a.stretch;
+                let (mut height, mut baseline, mut marks) = pack(
+                    rows_for(contents, a, x, left_width, paragraph_gap)?,
+                    leading,
+                );
                 if blocks.get(i + 1).is_some_and(is_fill) {
                     if let Some(Block::Mini(right_frac, right)) = blocks.get(i + 2) {
                         if frac + right_frac <= 1.000001 {
                             let right_width = width * right_frac;
-                            let (h, m) = pack(rows_for(
-                                right,
-                                a,
-                                x + width - right_width,
-                                right_width,
-                                paragraph_gap,
-                            )?);
-                            height = height.max(h);
+                            let (h, b, mut m) = pack(
+                                rows_for(
+                                    right,
+                                    a,
+                                    x + width - right_width,
+                                    right_width,
+                                    paragraph_gap,
+                                )?,
+                                leading,
+                            );
+                            let aligned = baseline.unwrap_or_default().max(b.unwrap_or_default());
+                            let left_shift = aligned - baseline.unwrap_or_default();
+                            let right_shift = aligned - b.unwrap_or_default();
+                            for mark in &mut marks {
+                                mark.y += left_shift;
+                            }
+                            for mark in &mut m {
+                                mark.y += right_shift;
+                            }
+                            baseline = Some(aligned);
+                            height = (height + left_shift).max(h + right_shift);
                             marks.extend(m);
                             i += 2;
                         }
                     }
                 }
-                rows.push(Row::Ink { height, marks });
+                rows.push(Row::Ink {
+                    height,
+                    baseline,
+                    marks,
+                });
             }
         }
         i += 1;
@@ -347,27 +474,34 @@ pub fn typeset(a: &Article) -> Result<Vec<Page>, &'static str> {
     let height = a.height - a.top - a.bottom;
     let mut pages = vec![];
     let mut page = vec![];
-    let mut used = 0.;
-    let mut gap: f64 = 0.;
-    for row in rows_for(&a.blocks, a, a.left, a.width - a.left - a.right, 8.)? {
+    let mut cursor = Cursor::default();
+    let topskip = a.font_size("\\normalsize");
+    let leading = baseline_skip(topskip) * a.stretch;
+    for row in rows_for(&a.blocks, a, a.left, a.width - a.left - a.right, 0.)? {
         match row {
-            Row::Gap(g) => gap += g,
-            Row::Ink { height: h, marks } => {
+            Row::Gap(g) => cursor.gap += g,
+            Row::Ink {
+                height: h,
+                baseline,
+                marks,
+            } => {
                 if h > height {
                     return Err("block is too tall for a page");
                 }
-                if !page.is_empty() && used + gap.max(0.) + h > height {
+                let mut top = cursor.next_top(baseline, leading, topskip);
+                if !page.is_empty() && top + h > height {
                     pages.push(std::mem::take(&mut page));
-                    used = 0.;
-                    gap = 0.;
+                    cursor = Cursor::default();
+                    top = cursor.next_top(baseline, leading, topskip);
                 }
-                used += gap.max(0.);
-                gap = 0.;
+                if top + h > height {
+                    return Err("block is too tall for a page");
+                }
                 for mut m in marks {
-                    m.y = a.height - a.top - used - m.y;
+                    m.y = a.height - a.top - top - m.y;
                     page.push(m);
                 }
-                used += h;
+                cursor.place(top, h, baseline);
             }
         }
     }

@@ -27,7 +27,7 @@ Use the same source syntax in `.tex` and `.rv` files.
 | Links | `\href{target}{label}` for HTTP, HTTPS, email, and telephone links. `\hypersetup` sets PDF title, author, and link colors. `\definecolor` accepts six-digit HTML colors. |
 | Math | Inline `$...$` and display `\[...\]` support letters, digits, parentheses, basic arithmetic, alphanumeric superscripts, and `\geq`. |
 
-The compiler implements these features directly. It accepts declarations for `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8), `lmodern`, `fontawesome5`, and `pdfpages`. Text uses standard PDF fonts, and the globe, envelope, phone, and LinkedIn icons use built-in vector drawings. External package loading, PDF inclusion, and general Unicode typesetting are outside the current subset.
+The compiler implements these features directly. It accepts declarations for `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8), `lmodern`, `fontawesome5`, and `pdfpages`. With `\usepackage{lmodern}`, the CLI embeds the Latin Modern faces used by the document. Other articles use standard PDF fonts. Wrapped paragraphs use adjustable word spacing, and vertical layout accounts for glyph heights, descenders, and signed skips. The four supported Font Awesome icons render as vector artwork. External package loading, PDF inclusion, and general Unicode typesetting are outside the current subset.
 
 Run `cargo test --locked --offline` to check both input formats and the PDF output.
 
@@ -41,4 +41,4 @@ Run `cargo test --locked --offline` to check both input formats and the PDF outp
 - [Security policy](SECURITY.md) explains how to report vulnerabilities privately.
 - [Changelog](CHANGELOG.md) tracks user-visible changes.
 
-Rahul TeX is licensed under the [MIT License](LICENSE).
+Rahul TeX code is licensed under the [MIT License](LICENSE). Run `rahul-tex --licenses` for the bundled font and icon licenses.

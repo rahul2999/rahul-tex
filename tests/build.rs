@@ -190,9 +190,9 @@ fn text_origin(pdf: &str, label: &str) -> (f64, f64) {
 #[test]
 fn article_class_options_and_geometry_set_the_page_and_text_size() {
     let project = Project::new();
-    for (ext, paper, size, box_size) in [
-        ("tex", "a4paper", 11, "595.276 841.890"),
-        ("rv", "letterpaper", 10, "612.000 792.000"),
+    for (ext, paper, size, pdf_size, box_size) in [
+        ("tex", "a4paper", 11, "10.909", "595.276 841.890"),
+        ("rv", "letterpaper", 10, "9.963", "612.000 792.000"),
     ] {
         let source = format!(
             r"\documentclass[{paper},{size}pt]{{article}}
@@ -207,7 +207,7 @@ fn article_class_options_and_geometry_set_the_page_and_text_size() {
         );
         let pdf = fs::read_to_string(project.0.join("weather.pdf")).unwrap();
         assert!(pdf.contains(&format!("/MediaBox [0 0 {box_size}]")));
-        assert!(pdf.contains(&format!("/F1 {size}.000 Tf")));
+        assert!(pdf.contains(&format!("/F1 {pdf_size} Tf")));
         assert_eq!(text_origin(&pdf, "Observations").0, 144.);
     }
 }
@@ -352,4 +352,116 @@ Cyan\end{itemize}\end{document}",
     let second = text_origin(&pdf, "Blue").1;
     let third = text_origin(&pdf, "Cyan").1;
     assert!(((second - third) - (first - second) - 15. * 72. / 72.27).abs() < 0.01);
+}
+
+#[test]
+fn latin_modern_embeds_only_used_faces_and_keeps_binary_xref_offsets() {
+    let project = Project::new();
+    let source = r"\documentclass[11pt]{article}
+\usepackage{lmodern}
+\begin{document}Tides {\Large\textbf{Tables}}\end{document}";
+    let mut builds = Vec::new();
+    for ext in ["rv", "tex"] {
+        let result = project.build(&format!("tides.{ext}"), source);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        builds.push(fs::read(project.0.join("tides.pdf")).unwrap());
+    }
+    assert_eq!(builds[0], builds[1]);
+    let bytes = &builds[0];
+    let pdf = String::from_utf8_lossy(bytes);
+    assert!(pdf.contains("/BaseFont /LMRoman10-Regular"));
+    assert!(pdf.contains("/BaseFont /LMRoman12-Bold"));
+    assert!(!pdf.contains("/BaseFont /LMRoman10-Italic"));
+    assert_eq!(pdf.matches("/FontFile ").count(), 2);
+    let offset: usize = pdf
+        .rsplit_once("startxref\n")
+        .unwrap()
+        .1
+        .lines()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut lines = std::str::from_utf8(&bytes[offset..]).unwrap().lines();
+    assert_eq!(lines.next(), Some("xref"));
+    let count: usize = lines
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .parse()
+        .unwrap();
+    lines.next();
+    for id in 1..count {
+        let offset: usize = lines.next().unwrap()[..10].parse().unwrap();
+        assert!(bytes[offset..].starts_with(format!("{id} 0 obj\n").as_bytes()));
+    }
+}
+
+#[test]
+fn justified_spaces_shrink_to_keep_a_short_line_together() {
+    let project = Project::new();
+    let result = project.build(
+        "sheet.tex",
+        r"\documentclass[10pt]{article}
+\usepackage[left=4in,right=3.94in]{geometry}
+\usepackage{lmodern}
+\begin{document}\texttt{aa aa aa}\end{document}",
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let bytes = fs::read(project.0.join("sheet.pdf")).unwrap();
+    let pdf = String::from_utf8_lossy(&bytes);
+    let line = pdf
+        .lines()
+        .find(|l| l.ends_with(" Tm (aa aa aa) Tj ET"))
+        .unwrap();
+    assert!(line.starts_with("BT -") && line.contains(" Tw "));
+}
+
+#[test]
+fn compact_leading_and_signed_vertical_space_follow_article_dimensions() {
+    let project = Project::new();
+    let result = project.build(
+        "bays.rv",
+        r"\documentclass[11pt]{article}
+\setstretch{0.8}
+\begin{document}Amber\\Blue\par\vspace{-2pt}Indigo\end{document}",
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = fs::read_to_string(project.0.join("bays.pdf")).unwrap();
+    let amber = text_origin(&pdf, "Amber").1;
+    let blue = text_origin(&pdf, "Blue").1;
+    let indigo = text_origin(&pdf, "Indigo").1;
+    let pt = 72. / 72.27;
+    assert!((amber - blue - 13.6 * 0.8 * pt).abs() < 0.002);
+    assert!((blue - indigo - (13.6 * 0.8 - 2.) * pt).abs() < 0.002);
+}
+
+#[test]
+fn a_top_aligned_minipage_uses_its_leading_vertical_glue() {
+    let project = Project::new();
+    let source = r"\documentclass[11pt]{article}
+\begin{document}
+Above\par\begin{minipage}[t]{.5\textwidth}\vspace{6pt}West\end{minipage}
+\hfill\begin{minipage}[t]{.4\textwidth}\vspace{9pt}East\end{minipage}
+\end{document}";
+    assert!(project.build("boxes.tex", source).status.success());
+    let pdf = fs::read_to_string(project.0.join("boxes.pdf")).unwrap();
+    let (left, west) = text_origin(&pdf, "West");
+    let (right, east) = text_origin(&pdf, "East");
+    assert!(left < right);
+    assert!((west - east - 3. * 72. / 72.27).abs() < 0.002);
 }

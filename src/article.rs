@@ -6,6 +6,7 @@ pub struct Article {
     pub width: f64,
     pub height: f64,
     pub size: f64,
+    pub latin_modern: bool,
     pub stretch: f64,
     pub left: f64,
     pub right: f64,
@@ -30,6 +31,7 @@ impl Default for Article {
             width: 612.,
             height: 792.,
             size: 12.,
+            latin_modern: false,
             stretch: 1.,
             left: 72.,
             right: 72.,
@@ -114,6 +116,20 @@ pub struct Macro<'a> {
 }
 
 impl Article {
+    pub fn font_size(&self, command: &str) -> f64 {
+        let sizes = match self.size as u8 {
+            10 => [9., 10., 14.4, 17.28],
+            11 => [10., 10.95, 14.4, 17.28],
+            _ => [10.95, 12., 17.28, 20.74],
+        };
+        let index = match command {
+            "\\small" => 0,
+            "\\Large" => 2,
+            "\\LARGE" => 3,
+            _ => 1,
+        };
+        sizes[index] * 72. / 72.27
+    }
     pub fn preamble<'a>(
         &mut self,
         i: &mut Input<'a>,
@@ -156,8 +172,9 @@ impl Article {
                         match name {
                             "geometry" => self.geometry(&opts, t.at)?,
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),
-                            "setspace" | "url" | "hyperref" | "pdfpages" | "lmodern"
-                            | "enumitem" | "fontawesome5"
+                            "lmodern" if opts.is_empty() => self.latin_modern = true,
+                            "setspace" | "url" | "hyperref" | "pdfpages" | "enumitem"
+                            | "fontawesome5"
                                 if opts.is_empty() => {}
                             _ => {
                                 return Err(Error::new(
@@ -250,7 +267,9 @@ impl Article {
                 "\\setlist" if i.options()? == "itemize" => {
                     for (k, v) in settings(&i.argument()?, t.at)? {
                         match k {
-                            "leftmargin" if v == "*" => self.list_indent = self.size * 1.5,
+                            "leftmargin" if v == "*" => {
+                                self.list_indent = self.font_size("\\normalsize") * 1.28
+                            }
                             "leftmargin" => self.list_indent = dimension(v, self.size, t.at)?,
                             "itemsep" => self.item_gap = dimension(v, self.size, t.at)?,
                             "topsep" => self.list_gap = dimension(v, self.size, t.at)?,

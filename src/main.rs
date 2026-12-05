@@ -1,4 +1,6 @@
 mod article;
+mod fonts;
+mod icons;
 mod input;
 mod layout;
 mod parser;
@@ -13,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "Usage: rahul-tex build <document.tex|document.rv>\nWrites a PDF beside the source file.";
+    "Usage: rahul-tex build <document.tex|document.rv>\nWrites a PDF beside the source file.\nUse --licenses for bundled font and icon notices.";
 
 fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // A sibling temporary file keeps the final rename on the same filesystem.
@@ -71,6 +73,13 @@ fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
         [arg] if arg == "--help" || arg == "-h" => println!("{USAGE}"),
+        [arg] if arg == "--licenses" => print!(
+            "{}\n{}\n{}\n{}",
+            include_str!("../assets/latin-modern/NOTICE.md"),
+            include_str!("../assets/latin-modern/GUST-FONT-LICENSE.TXT"),
+            include_str!("../assets/icons/NOTICE.md"),
+            include_str!("../assets/icons/LICENSE.txt")
+        ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),
         [cmd, path] if cmd == "build" => match build(Path::new(path)) {
             Ok(out) => println!("{}", out.display()),
