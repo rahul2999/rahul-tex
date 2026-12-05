@@ -2,7 +2,14 @@
 name = "rahul-tex"
 version = "0.1.0-dev"
 edition = "2021"
+rust-version = "1.82"
 license = "MIT"
-description = "Standalone compiler for a subset of LaTeX"
+description = "Standalone CLI for compiling supported .tex and .rv documents to PDF"
+repository = "https://github.com/rahul2999/rahul-tex"
+readme = "README.md"
 
 [dependencies]
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[profile.release]
+strip = "symbols"

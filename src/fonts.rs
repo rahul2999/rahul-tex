@@ -9,8 +9,7 @@ pub struct Font {
     pub widths: [u16; 118],
     pub above: [u16; 118],
     pub below: [u16; 118],
-    pub program: &'static [u8],
-    pub segments: [usize; 3],
+    pub glyphs: &'static [u8],
 }
 
 impl Font {

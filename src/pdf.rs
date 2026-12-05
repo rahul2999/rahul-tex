@@ -2,6 +2,8 @@
 use crate::article::Article;
 use crate::fonts::{latin_modern, Font};
 use crate::layout::{icon, Face, Mark, Page};
+mod cff;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::io::Write as IoWrite;
 
@@ -95,39 +97,46 @@ fn content(page: &Page, a: &Article) -> String {
     stream
 }
 
-/// PDF embeds the three PFB payloads without their six-byte record headers.
-fn embed_font(objects: &mut Vec<Vec<u8>>, font: &Font) -> usize {
-    let [clear, encrypted, trailer] = font.segments;
-    let size = clear + encrypted + trailer;
-    let program_id = objects.len() + 1;
-    let mut stream = format!(
-        "<< /Length {size} /Length1 {clear} /Length2 {encrypted} /Length3 {trailer} >>\nstream\n"
+/// Keep small streams raw if a zlib header and PDF filter would cost more.
+fn stream_object(data: &[u8], attributes: &str) -> Vec<u8> {
+    const FILTER: &str = " /Filter /FlateDecode";
+    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(data, 6);
+    let (bytes, filter) = if compressed.len() + FILTER.len() < data.len() {
+        (compressed.as_slice(), FILTER)
+    } else {
+        (data, "")
+    };
+    let mut object = format!(
+        "<< /Length {}{attributes}{filter} >>\nstream\n",
+        bytes.len()
     )
     .into_bytes();
-    let mut start = 0;
-    for len in font.segments {
-        start += 6;
-        stream.extend_from_slice(&font.program[start..start + len]);
-        start += len;
-    }
-    stream.extend_from_slice(b"\nendstream");
-    objects.push(stream);
+    object.extend_from_slice(bytes);
+    object.extend_from_slice(b"\nendstream");
+    object
+}
+
+fn embed_font(objects: &mut Vec<Vec<u8>>, font: &Font, codes: &BTreeSet<u8>) -> usize {
+    let name = cff::subset_name(font, codes);
+    let program = cff::program(font, codes, &name);
+    let program_id = objects.len() + 1;
+    objects.push(stream_object(&program, " /Subtype /Type1C"));
     let descriptor_id = objects.len() + 1;
-    let name = font.name;
     objects.push(
         format!(
-            "<< /Type /FontDescriptor /FontName /{name} {} /FontFile {program_id} 0 R >>",
+            "<< /Type /FontDescriptor /FontName /{name} {} /FontFile3 {program_id} 0 R >>",
             font.descriptor
         )
         .into_bytes(),
     );
-    let widths = font
-        .widths
+    let first = *codes.first().expect("used font has glyphs");
+    let last = *codes.last().unwrap();
+    let widths = font.widths[usize::from(first - 32)..=usize::from(last - 32)]
         .iter()
         .map(u16::to_string)
         .collect::<Vec<_>>()
         .join(" ");
-    objects.push(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 149 /Widths [{widths}] /FontDescriptor {descriptor_id} 0 R >>").into_bytes());
+    objects.push(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding /FirstChar {first} /LastChar {last} /Widths [{widths}] /FontDescriptor {descriptor_id} 0 R >>").into_bytes());
     objects.len()
 }
 
@@ -166,22 +175,25 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         .into_bytes(),
     );
     let mut resources = String::from("/F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 7 0 R /F6 8 0 R");
-    let mut embedded = std::collections::BTreeMap::new();
+    let mut embedded = BTreeMap::new();
     let mut uses_icons = false;
     for mark in pages.iter().flatten() {
         if let Mark::Text { style, text, .. } = &mark.mark {
             if text.chars().next().is_some_and(icon) {
                 uses_icons = true;
             } else if let Some(font) = latin_modern(*style) {
-                embedded.insert(font.resource, font);
+                let (_, codes) = embedded
+                    .entry(font.resource)
+                    .or_insert_with(|| (font, BTreeSet::new()));
+                codes.extend(text.chars().map(|c| (Font::index(c) + 32) as u8));
             }
         }
     }
-    for (resource, font) in embedded {
+    for (resource, (font, codes)) in embedded {
         write!(
             resources,
             " /F{resource} {} 0 R",
-            embed_font(&mut objects, font)
+            embed_font(&mut objects, font, &codes)
         )
         .unwrap();
     }
@@ -213,10 +225,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
             )
             .into_bytes(),
         );
-        let stream = content(page, a);
-        objects.push(
-            format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len()).into_bytes(),
-        );
+        objects.push(stream_object(content(page, a).as_bytes(), ""));
     }
     objects[1] = format!(
         "<< /Type /Pages /Kids [{kids}] /Count {} /MediaBox [0 0 {:.3} {:.3}] \

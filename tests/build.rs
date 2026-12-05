@@ -1,7 +1,9 @@
+mod support;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use support::inspect_pdf;
 
 static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
 
@@ -16,6 +18,10 @@ impl Project {
         ));
         fs::create_dir(&dir).unwrap();
         Self(dir)
+    }
+
+    fn pdf(&self, filename: &str) -> String {
+        inspect_pdf(&fs::read(self.0.join(filename)).unwrap())
     }
 
     fn build(&self, filename: &str, source: &str) -> Output {
@@ -51,38 +57,13 @@ fn both_examples_compile_to_the_same_pdf_without_external_commands() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
-    let pdf = fs::read_to_string(project.0.join("hello.pdf")).unwrap();
-    assert_eq!(
-        pdf,
-        fs::read_to_string(project.0.join("other.pdf")).unwrap()
-    );
-    assert!(pdf.starts_with("%PDF-1.4"));
+    let bytes = fs::read(project.0.join("hello.pdf")).unwrap();
+    assert_eq!(bytes, fs::read(project.0.join("other.pdf")).unwrap());
+    assert!(bytes.starts_with(b"%PDF-1.4"));
+    let pdf = inspect_pdf(&bytes);
     assert!(pdf.contains("(Hello, Rahul TeX) Tj"));
     assert!(pdf.contains("(.rv) Tj"));
     assert!(pdf.contains("(2) Tj"));
-    let start: usize = pdf
-        .split("startxref\n")
-        .nth(1)
-        .unwrap()
-        .lines()
-        .next()
-        .unwrap()
-        .parse()
-        .unwrap();
-    let mut entries = pdf[start..].lines();
-    assert_eq!(entries.next(), Some("xref"));
-    let count: usize = entries
-        .next()
-        .unwrap()
-        .strip_prefix("0 ")
-        .unwrap()
-        .parse()
-        .unwrap();
-    entries.next();
-    for id in 1..count {
-        let offset: usize = entries.next().unwrap()[..10].parse().unwrap();
-        assert!(pdf[offset..].starts_with(&format!("{id} 0 obj\n")));
-    }
 }
 
 #[test]
@@ -112,7 +93,7 @@ fn edits_and_pdf_delimiters_are_reflected_in_output() {
         .replace("Hello, Rahul TeX", r"A (new) heading \& 100\%")
         .replace("mc^2", "ab^{12}");
     assert!(project.build(name, &source).status.success());
-    let pdf = fs::read_to_string(project.0.join("résumé.pdf")).unwrap();
+    let pdf = project.pdf("résumé.pdf");
     assert!(pdf.contains(r"(A \(new\) heading & 100%) Tj"));
     assert!(pdf.contains("(12) Tj"));
     assert!(!pdf.contains("Hello, Rahul TeX"));
@@ -142,7 +123,7 @@ fn long_documents_wrap_and_paginate() {
     let source =
         format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}");
     assert!(project.build("long.rv", &source).status.success());
-    let pdf = fs::read_to_string(project.0.join("long.pdf")).unwrap();
+    let pdf = project.pdf("long.pdf");
     assert!(pdf.matches("/Type /Page ").count() > 1);
     assert_eq!(pdf.matches("several").count(), 2500);
 }
@@ -205,7 +186,7 @@ fn article_class_options_and_geometry_set_the_page_and_text_size() {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        let pdf = fs::read_to_string(project.0.join("weather.pdf")).unwrap();
+        let pdf = project.pdf("weather.pdf");
         assert!(pdf.contains(&format!("/MediaBox [0 0 {box_size}]")));
         assert!(pdf.contains(&format!("/F1 {pdf_size} Tf")));
         assert_eq!(text_origin(&pdf, "Observations").0, 144.);
@@ -227,7 +208,7 @@ fn macros_substitute_nested_arguments_and_preserve_style_scope() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let pdf = fs::read_to_string(project.0.join("notes.pdf")).unwrap();
+    let pdf = project.pdf("notes.pdf");
     for (font, label) in [(2, "Depth"), (3, "metres"), (1, " ordinary")] {
         assert!(
             pdf.lines().any(|l| l.starts_with(&format!("BT /F{font} "))
@@ -259,7 +240,7 @@ Sunshine
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let pdf = fs::read_to_string(project.0.join("weather.pdf")).unwrap();
+    let pdf = project.pdf("weather.pdf");
     let (west, first) = text_origin(&pdf, "Rain");
     let (east, second) = text_origin(&pdf, "Mist");
     assert!(east - west > 200.);
@@ -287,7 +268,7 @@ fn colored_links_preserve_their_targets_and_braced_metadata() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let pdf = fs::read_to_string(project.0.join("links.pdf")).unwrap();
+    let pdf = project.pdf("links.pdf");
     assert!(pdf.contains("/Subtype /Link /Rect ["));
     assert!(pdf.contains(r"/S /URI /URI (https://example.org/map\(2\))"));
     assert!(pdf.contains("0.0000 0.5020 0.2510 rg"));
@@ -347,7 +328,7 @@ Cyan\end{itemize}\end{document}",
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let pdf = fs::read_to_string(project.0.join("spacing.pdf")).unwrap();
+    let pdf = project.pdf("spacing.pdf");
     let first = text_origin(&pdf, "Amber").1;
     let second = text_origin(&pdf, "Blue").1;
     let third = text_origin(&pdf, "Cyan").1;
@@ -371,36 +352,14 @@ fn latin_modern_embeds_only_used_faces_and_keeps_binary_xref_offsets() {
         builds.push(fs::read(project.0.join("tides.pdf")).unwrap());
     }
     assert_eq!(builds[0], builds[1]);
-    let bytes = &builds[0];
-    let pdf = String::from_utf8_lossy(bytes);
-    assert!(pdf.contains("/BaseFont /LMRoman10-Regular"));
-    assert!(pdf.contains("/BaseFont /LMRoman12-Bold"));
-    assert!(!pdf.contains("/BaseFont /LMRoman10-Italic"));
-    assert_eq!(pdf.matches("/FontFile ").count(), 2);
-    let offset: usize = pdf
-        .rsplit_once("startxref\n")
-        .unwrap()
-        .1
-        .lines()
-        .next()
-        .unwrap()
-        .parse()
-        .unwrap();
-    let mut lines = std::str::from_utf8(&bytes[offset..]).unwrap().lines();
-    assert_eq!(lines.next(), Some("xref"));
-    let count: usize = lines
-        .next()
-        .unwrap()
-        .split_whitespace()
-        .last()
-        .unwrap()
-        .parse()
-        .unwrap();
-    lines.next();
-    for id in 1..count {
-        let offset: usize = lines.next().unwrap()[..10].parse().unwrap();
-        assert!(bytes[offset..].starts_with(format!("{id} 0 obj\n").as_bytes()));
-    }
+    // Two complete faces previously cost more than 230 KB for this fixture.
+    assert!(builds[0].len() < 10_000);
+    let pdf = inspect_pdf(&builds[0]);
+    assert!(pdf.contains("+LMRoman10-Regular"));
+    assert!(pdf.contains("+LMRoman12-Bold"));
+    assert!(!pdf.contains("+LMRoman10-Italic"));
+    assert_eq!(pdf.matches("/FontFile3 ").count(), 2);
+    assert_eq!(pdf.matches("/Subtype /Type1C").count(), 2);
 }
 
 #[test]
@@ -418,8 +377,7 @@ fn justified_spaces_shrink_to_keep_a_short_line_together() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let bytes = fs::read(project.0.join("sheet.pdf")).unwrap();
-    let pdf = String::from_utf8_lossy(&bytes);
+    let pdf = project.pdf("sheet.pdf");
     let line = pdf
         .lines()
         .find(|l| l.ends_with(" Tm (aa aa aa) Tj ET"))
@@ -441,7 +399,7 @@ fn compact_leading_and_signed_vertical_space_follow_article_dimensions() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let pdf = fs::read_to_string(project.0.join("bays.pdf")).unwrap();
+    let pdf = project.pdf("bays.pdf");
     let amber = text_origin(&pdf, "Amber").1;
     let blue = text_origin(&pdf, "Blue").1;
     let indigo = text_origin(&pdf, "Indigo").1;
@@ -459,7 +417,7 @@ Above\par\begin{minipage}[t]{.5\textwidth}\vspace{6pt}West\end{minipage}
 \hfill\begin{minipage}[t]{.4\textwidth}\vspace{9pt}East\end{minipage}
 \end{document}";
     assert!(project.build("boxes.tex", source).status.success());
-    let pdf = fs::read_to_string(project.0.join("boxes.pdf")).unwrap();
+    let pdf = project.pdf("boxes.pdf");
     let (left, west) = text_origin(&pdf, "West");
     let (right, east) = text_origin(&pdf, "East");
     assert!(left < right);
@@ -502,11 +460,34 @@ fn paragraph_breaks_balance_spacing_and_insert_discretionary_hyphens() {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        let pdf = fs::read_to_string(project.0.join("field.pdf")).unwrap();
+        let pdf = project.pdf("field.pdf");
         let lines: Vec<_> = pdf
             .lines()
             .filter_map(|line| line.split_once(" Tm (")?.1.strip_suffix(") Tj ET"))
             .collect();
         assert_eq!(lines, expected);
     }
+}
+
+#[test]
+fn subsets_collect_characters_across_pages_without_reembedding_the_face() {
+    let project = Project::new();
+    let many_lines = "A\\par ".repeat(110);
+    let source = format!(
+        r"\documentclass{{article}}\usepackage{{lmodern}}
+\begin{{document}}{many_lines}Z\end{{document}}"
+    );
+    let result = project.build("pages.tex", &source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("pages.pdf");
+    assert!(pdf.matches("/Type /Page ").count() > 1);
+    assert_eq!(pdf.matches("/Subtype /Type1C").count(), 1);
+    assert!(pdf.contains("/FirstChar 65 /LastChar 90"));
+    assert!(pdf.contains("/Filter /FlateDecode"));
+    assert_eq!(pdf.matches("(A) Tj").count(), 110);
+    assert_eq!(pdf.matches("(Z) Tj").count(), 1);
 }
