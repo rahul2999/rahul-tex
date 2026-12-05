@@ -328,18 +328,27 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         .unwrap();
     }
     let mut images = String::new();
+    let mut version = "1.4";
     for (i, image) in a.images.items.iter().enumerate() {
-        let attrs = format!(
-            " /Type /XObject /Subtype /Image /Width {} /Height {} /BitsPerComponent 8",
-            image.width, image.height
-        );
+        let raster_attrs = |width, height| {
+            format!(" /Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8")
+        };
         use crate::graphics::ImageData;
         let object = match &image.data {
+            ImageData::Vector(form) => {
+                version = version.max(form.version);
+                let id = form.append(&mut objects);
+                write!(images, " /Im{i} {id} 0 R").unwrap();
+                continue;
+            }
             ImageData::Png {
+                width,
+                height,
                 gray,
                 pixels,
                 alpha,
             } => {
+                let attrs = raster_attrs(width, height);
                 let mut mask = String::new();
                 if !alpha.is_empty() {
                     objects.push(stream_object(
@@ -352,10 +361,13 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
                 stream_object(pixels, &format!("{attrs} /ColorSpace {space}{mask}"))
             }
             ImageData::Jpeg {
+                width,
+                height,
                 bytes,
                 space,
                 inverted,
             } => {
+                let attrs = raster_attrs(width, height);
                 let decode = if *inverted {
                     " /Decode [1 0 1 0 1 0 1 0]"
                 } else {
@@ -437,7 +449,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         .into_bytes(),
     );
     let info = objects.len();
-    let mut doc = b"%PDF-1.4\n".to_vec();
+    let mut doc = format!("%PDF-{version}\n").into_bytes();
     let mut offsets = Vec::new();
     for (i, obj) in objects.iter().enumerate() {
         offsets.push(doc.len());

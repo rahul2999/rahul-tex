@@ -45,6 +45,7 @@ PAGES = {
     "cv": [["Field technician", "Experience", "Harbor office", "Surveyed moorings",
             "Maintained records", "Field notes"]],
     "template": [["Visit log", "Field station Harbor.", "Field station North."]],
+    "piers": [["Pier identification", "North pier", "South pier"]],
     "graphics": [["Signal chart", "The same image at a smaller size.", "End of chart."]],
     "data": [["1 Observations", "Pier", "Tide", "Depth", "North", "High", "17", "South", "Low",
               "4", "End of section 1."]],
@@ -178,6 +179,27 @@ def verify_signals(work, pdf):
         raise ValueError("embedded JPEG differs from the source")
 
 
+def verify_piers(work, pdf):
+    if run(["pdfimages", "-list", pdf], work).splitlines()[2:]:
+        raise ValueError("expected both PDF cards to retain their vector artwork")
+    ppm = subprocess.check_output(["pdftoppm", "-r", "72", "-singlefile", pdf], cwd=work)
+    _, dims, _, pixels = ppm.split(b"\n", 3)
+    width, _ = map(int, dims.split())
+    # The north card has a horizontal stripe across its bottom, the rotated
+    # south card a vertical stripe down its left. Measure each at 72 dpi.
+    for color, expected in [((43, 140, 128), (180, 18)), ((242, 176, 82), (6, 64))]:
+        points = [i // 3 for i in range(0, len(pixels), 3)
+                  if abs(pixels[i] - color[0]) <= 2 and abs(pixels[i+1] - color[1]) <= 2
+                  and abs(pixels[i+2] - color[2]) <= 2]
+        if not points:
+            raise ValueError("missing PDF card stripe")
+        xs = [point % width for point in points]
+        actual = max(xs)-min(xs)+1, points[-1]//width - points[0]//width + 1
+        scale = (64 * 72 / 25.4) / 180
+        if any(abs(value - want * scale) > 2 for value, want in zip(actual, expected)):
+            raise ValueError(f"incorrect PDF crop, rotation or scale: stripe measures {actual}")
+
+
 def verify_plates(work, pdf):
     xml = ElementTree.fromstring(run(["pdftotext", "-bbox", pdf, "-"], work))
     mm = 72 / 25.4
@@ -261,6 +283,8 @@ def verify(work, case):
         verify_matrix(work, pdf)
     if case == "signals":
         verify_signals(work, pdf)
+    if case == "piers":
+        verify_piers(work, pdf)
     if case == "plates":
         verify_plates(work, pdf)
     if case == "packages":
@@ -286,7 +310,7 @@ def check(engine, case, binary):
         shutil.copyfile(FIXTURES / f"{case}.tex", work / "main.tex")
         if case == "template":
             shutil.copyfile(FIXTURES / "field-notes.sty", work / "field-notes.sty")
-        if case in ("report", "graphics", "research", "matrix", "packages", "plates", "signals"):
+        if case in ("report", "graphics", "research", "matrix", "packages", "plates", "signals", "piers"):
             shutil.copytree(FIXTURES / "parts", work / "parts")
         if engine == "rahul-tex":
             run([binary, "build", "main.tex"], work)

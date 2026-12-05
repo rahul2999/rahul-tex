@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="88" viewBox="10 5 240 88">
+  <title>Entrance channel</title>
+  <defs>
+    <g id="buoy"><circle r="4" fill="#fba647"/><circle r="1.5" fill="#18394d"/></g>
+  </defs>
+  <rect x="10" y="5" width="240" height="88" rx="6" fill="#18394d"/>
+  <g transform="translate(10 5)">
+    <path d="M0 63 Q36 70 62 48 T130 42 C163 53 176 26 240 29 V88 H0 Z" fill="#268379"/>
+    <path d="M15 57 C52 60 60 34 96 36 S151 48 187 27" style="fill:none;stroke:#f6e6bc;stroke-width:2;stroke-linecap:round"/>
+    <use href="#buoy" x="62" y="44"/><use href="#buoy" x="142" y="40"/>
+    <text x="13" y="20" font-size="12" font-family="sans-serif" fill="white">ENTRANCE</text>
+  </g>
+</svg>

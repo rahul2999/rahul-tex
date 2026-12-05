@@ -102,10 +102,13 @@ impl Input {
         if path.as_os_str().is_empty() || path.is_absolute() || name.contains('\\') {
             return Err(Error::new(at, "expected a literal relative image path"));
         }
-        let extensions = ["png", "jpg", "jpeg"];
+        let extensions = ["png", "jpg", "jpeg", "pdf", "svg"];
         let candidates = if let Some(ext) = path.extension() {
             if !extensions.iter().any(|s| ext.eq_ignore_ascii_case(s)) {
-                return Err(Error::new(at, "supported image formats are PNG and JPEG"));
+                return Err(Error::new(
+                    at,
+                    "supported image formats are PNG, JPEG, PDF and SVG",
+                ));
             }
             vec![path.to_owned()]
         } else {
@@ -118,14 +121,32 @@ impl Input {
             for dir in std::iter::once(Path::new("")).chain(dirs.iter().map(PathBuf::as_path)) {
                 let file = dir.join(candidate);
                 if self.project_has(&file, at)? {
-                    return self.project_file(&file, at);
+                    let resolved = self.project_file(&file, at)?;
+                    if resolved
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+                        && self.sources[0]
+                            .path
+                            .with_extension("pdf")
+                            .canonicalize()
+                            .is_ok_and(|output| output == resolved)
+                    {
+                        if path.extension().is_none() {
+                            continue;
+                        }
+                        return Err(Error::new(
+                            at,
+                            "cannot include the document's own output PDF",
+                        ));
+                    }
+                    return Ok(resolved);
                 }
             }
         }
         if path.extension().is_none() {
             return Err(Error::new(
                 at,
-                format!("image {name} not found (tried .png, .jpg and .jpeg)"),
+                format!("image {name} not found (tried .png, .jpg, .jpeg, .pdf and .svg)"),
             ));
         }
         self.project_file(path, at)

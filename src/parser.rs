@@ -513,7 +513,7 @@ impl Parser<'_> {
                     let file =
                         self.input
                             .graphic_file(&name, &self.article.graphics_paths, t.at)?;
-                    let image = self.article.images.load(&file, t.at)?;
+                    let image = self.article.images.load(&file, size.page, t.at)?;
                     flow.block(Block::Image(image, size));
                 }
                 r"\maketitle" if !matches!(self.article.class, Class::Letter | Class::Beamer) => {

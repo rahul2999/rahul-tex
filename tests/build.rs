@@ -569,6 +569,12 @@ fn document_fixtures_compile_identically_as_tex_and_rv() {
                 "/DCTDecode",
             ],
         ),
+        ("vectors", 1, &["ENTRANCE", "North pier", "South pier"]),
+        (
+            "piers",
+            1,
+            &["Pier identification", "North pier", "South pier"],
+        ),
         ("book", 3, &["Chapter 2", "The route began in chapter 1."]),
         (
             "letter",
@@ -1674,4 +1680,113 @@ fn jpeg_search_density_color_spaces_and_reuse_preserve_compressed_bytes() {
     let r = p.build("density.tex", source);
     assert!(!r.status.success() && String::from_utf8_lossy(&r.stderr).contains("bands.jpg"));
     assert_eq!(bytes, fs::read(p.0.join("density.pdf")).unwrap());
+}
+
+#[test]
+fn vector_resources_retain_their_dimensions_and_survive_pdf_reimport() {
+    let p = Project::new();
+    fs::write(
+        p.0.join("card.PDF"),
+        include_bytes!("fixtures/documents/parts/pier-cards.pdf"),
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("map.SVG"),
+        include_bytes!("fixtures/documents/parts/inlet.svg"),
+    )
+    .unwrap();
+    let source = r"\documentclass{article}\usepackage{graphicx}\pagestyle{empty}
+\begin{document}\includegraphics{map.SVG}\par\includegraphics{card.PDF}
+\par\includegraphics[page=2,angle=90]{card.PDF}\par\includegraphics[page=1]{card.PDF}\end{document}";
+    let result = p.build("figures.rv", source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = p.pdf("figures.pdf");
+    assert!(fs::read(p.0.join("figures.pdf"))
+        .unwrap()
+        .starts_with(b"%PDF-1.5"));
+    assert_eq!(pdf.matches("/Subtype /Form").count(), 3);
+    assert!(!pdf.contains("/Subtype /Image"));
+    assert!(pdf.contains("180.000 0 0 66.000")); // 240 by 88 CSS pixels
+    assert!(pdf.contains("180.000 0 0 64.000")); // selected CropBox
+    assert!(pdf.contains("0.000 180.000 -64.000 0.000")); // after intrinsic page rotation
+    assert_eq!(pdf.matches("/Im1 Do").count(), 2);
+    let result = p.build("outer.tex", r"\documentclass{article}\usepackage{graphicx}\begin{document}\includegraphics[width=100pt]{figures.pdf}\end{document}");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let reimported = p.pdf("outer.pdf");
+    for label in ["ENTRANCE", "North pier", "South pier"] {
+        assert_eq!(reimported.matches(label).count(), 1);
+    }
+    assert_eq!(reimported.matches("/Subtype /Form").count(), 4);
+}
+
+#[test]
+fn vector_graphics_failures_preserve_the_last_pdf() {
+    let p = Project::new();
+    fs::write(
+        p.0.join("cards.pdf"),
+        include_bytes!("fixtures/documents/parts/pier-cards.pdf"),
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("map.svg"),
+        include_bytes!("fixtures/documents/parts/inlet.svg"),
+    )
+    .unwrap();
+    fs::write(p.0.join("bad.pdf"), b"not a PDF").unwrap();
+    let build = |graphic: &str| {
+        p.build("map.tex", &format!(r"\documentclass{{article}}\usepackage{{graphicx}}\begin{{document}}\includegraphics{graphic}\end{{document}}"))
+    };
+    // Rebuilding an extensionless SVG with the document's basename must still select the SVG.
+    assert!(build("{map}").status.success());
+    let last = fs::read(p.0.join("map.pdf")).unwrap();
+    assert!(build("{map}").status.success());
+    assert_eq!(fs::read(p.0.join("map.pdf")).unwrap(), last);
+    for (graphic, diagnostic) in [
+        ("[page=0]{cards.pdf}", "positive PDF page number"),
+        ("[page=3]{cards.pdf}", "page 3 does not exist"),
+        ("[page=1]{map.svg}", "only supported for PDF"),
+        ("{map.pdf}", "own output PDF"),
+        ("{bad.pdf}", "cannot read PDF"),
+    ] {
+        let result = build(graphic);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && stderr.contains(diagnostic),
+            "{stderr}"
+        );
+        assert_eq!(fs::read(p.0.join("map.pdf")).unwrap(), last);
+    }
+    for (xml, diagnostic) in [
+        ("<svg><path></svg>", "invalid SVG"),
+        ("<svg><use href='outside.svg#node'/></svg>", "local #id"),
+        (
+            "<svg><use id='loop' href='#loop'/></svg>",
+            "budget exceeded",
+        ),
+        (
+            "<svg><image href='outside.png'/></svg>",
+            "unsupported SVG element",
+        ),
+        (
+            "<svg><rect fill='url(#gradient)'/></svg>",
+            "unsupported SVG paint",
+        ),
+    ] {
+        fs::write(p.0.join("bad.svg"), xml).unwrap();
+        let result = build("{bad.svg}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && stderr.contains(diagnostic),
+            "{stderr}"
+        );
+        assert_eq!(fs::read(p.0.join("map.pdf")).unwrap(), last);
+    }
 }
