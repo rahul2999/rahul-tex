@@ -9,6 +9,8 @@ repository = "https://github.com/rahul2999/rahul-tex"
 readme = "README.md"
 
 [dependencies]
+png = "0.18.1"
+
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 
 [profile.release]

@@ -2,7 +2,23 @@
 
 These measurements cover the time from starting a compiler process to receiving a finished PDF, and the size of that PDF. The TeX engines receive byte-identical source. Typst receives the same prose, lists, and links in its native markup, giving a separate comparison with another local typesetter.
 
-## Results
+## Document support build
+
+On December 5, 2026, the document support build passed the ten [shared document checks](../docs/compatibility.md) alongside pdfLaTeX and Tectonic on macOS arm64. Run the checks with the release CLI, the two reference engines and Poppler on `PATH`. pdfLaTeX needs the document classes and packages used by the fixtures, including Beamer. Tectonic needs a locally primed bundle containing the same resources. The runner uses cached resources and waits for cross-references to resolve.
+
+```sh
+python3 benchmarks/documents.py
+```
+
+The table reports median end-to-end build time in milliseconds over 20 measured runs after three warmups on the same machine and synthetic workloads described below. Rahul TeX omitted unused PDF font resources in this build. The note, brief, and report were respectively 1,171, 1,172, and 1,171 bytes smaller than in the earlier measurements. The standalone macOS arm64 executable with PNG support was 878,640 bytes on the measured build. [Raw samples and binary hash](results/document-support-macos-arm64.json)
+
+| Fixture | Rahul TeX | pdfLaTeX | Tectonic | Rahul TeX PDF |
+| --- | ---: | ---: | ---: | ---: |
+| Note | 7.36 | 48.00 | 111.48 | 8,436 bytes |
+| Brief | 7.26 | 108.91 | 154.95 | 10,152 bytes |
+| Report | 8.18 | 51.64 | 118.08 | 15,964 bytes |
+
+## Earlier results
 
 Measured on December 5, 2026, on an Apple M5 Max running macOS 27.2.1 (arm64). Rahul TeX 0.1.0-dev was built in release mode from commit `64d29dd` with Rust 1.100.1. The comparison used pdfTeX 1.40.29 in TeX Live 2026, Tectonic 0.17.0, and Typst 0.15.1. The table gives the median and 90th percentile of 20 timed runs for each compiler and fixture. [Raw timings, source hashes, and tool versions](results/macos-arm64.json)
 

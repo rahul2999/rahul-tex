@@ -1,6 +1,7 @@
-use crate::article::{dimension, Article, Macro};
+use crate::article::{dimension, Article, Class, Macro};
 use crate::input::{Error, Input, Result};
 use crate::layout::{Block, Face, Glyph, Style};
+use crate::structure::Target;
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -32,17 +33,110 @@ impl Flow {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum Boundary {
+    End,
+    Cell,
+    Row,
+}
+
 struct Parser<'a> {
-    input: Input<'a>,
+    input: &'a mut Input,
     article: Article,
-    macros: HashMap<String, Macro<'a>>,
+    structure: crate::structure::Structure,
+    enumerations: Vec<usize>,
+    bibliography_item: usize,
+    macros: HashMap<String, Macro>,
 }
 
 impl Parser<'_> {
     fn group(&mut self, flow: &mut Flow, style: Style, depth: usize) -> Result<()> {
         self.input.spaces();
         self.input.expect("{")?;
-        self.scope(flow, style, "}", depth + 1)
+        self.nested(flow, style, "}", depth + 1)
+    }
+    fn nested(&mut self, flow: &mut Flow, style: Style, end: &str, depth: usize) -> Result<()> {
+        let previous = self.structure.current.clone();
+        let result = self.scope(flow, style, end, depth);
+        self.structure.current = previous;
+        result.map(|_| ())
+    }
+
+    fn field(
+        &mut self,
+        name: &str,
+        flow: &mut Flow,
+        style: Style,
+        depth: usize,
+        at: usize,
+    ) -> Result<()> {
+        if let Some(body) = self.article.fields.get(name) {
+            self.input.push_group(body, at)?;
+            self.nested(flow, style, "}", depth + 1)?;
+            flow.flush();
+        }
+        Ok(())
+    }
+
+    fn title(&mut self, flow: &mut Flow, style: Style, depth: usize, at: usize) -> Result<()> {
+        if !self.article.fields.contains_key(r"\title") {
+            return Err(Error::new(at, "title page needs a title in the preamble"));
+        }
+        let mut title = Flow::default();
+        for name in [r"\title", r"\subtitle", r"\author", r"\institute", r"\date"] {
+            if self.article.fields.contains_key(name) {
+                let face = if name == r"\title" {
+                    Style {
+                        size: style.size * 1.6,
+                        ..style
+                    }
+                } else {
+                    style
+                };
+                self.field(name, &mut title, face, depth, at)?;
+                title.block(Block::Gap(4.));
+            }
+        }
+        flow.block(Block::Center(title.blocks));
+        Ok(())
+    }
+
+    fn heading(&mut self, flow: &mut Flow, style: Style, depth: usize, level: usize) -> Result<()> {
+        let starred = self.input.eat("*");
+        let numbered = !starred && (level < 3 || !self.article.class.chapters());
+        if !starred {
+            // Only the full title is displayed in the body.
+            self.input.options()?;
+        }
+        if level == 0 {
+            flow.block(Block::PageBreak {
+                recto: self.article.recto_chapters,
+            });
+        }
+        flow.block(Block::Gap(6.));
+        let heading = Style {
+            face: Face::Bold,
+            size: self.article.size * [1.85, 1.65, 1.3, 1.1][level],
+            ..style
+        };
+        if numbered {
+            let number = self.structure.step(level, self.article.class.chapters());
+            if level == 0 {
+                flow.text.extend(
+                    format!("Chapter {number}")
+                        .chars()
+                        .map(|c| Glyph::new(c, heading)),
+                );
+                flow.flush();
+            } else {
+                flow.text
+                    .extend(number.chars().map(|c| Glyph::new(c, heading)));
+                flow.space(heading);
+            }
+        }
+        self.group(flow, heading, depth)?;
+        flow.block(Block::Gap(6.));
+        Ok(())
     }
     fn math(&mut self, end: &str, style: Style) -> Result<Vec<Glyph>> {
         let mut out = vec![];
@@ -51,26 +145,32 @@ impl Parser<'_> {
         loop {
             self.input.spaces();
             let t = self.input.pop()?;
-            if t.text == end && braces == 0 {
+            if self.input.text(t) == end && braces == 0 {
                 return Ok(out);
             }
-            match t.text {
+            match self.input.text(t) {
                 "{" => braces += 1,
                 "}" if braces > 0 => braces -= 1,
-                "^" if has_base => {
+                op @ ("^" | "_") if has_base => {
+                    let lowered = op == "_";
                     let braced = self.input.eat("{");
                     loop {
                         let t = self.input.pop()?;
-                        let c = t
-                            .text
+                        let c = self
+                            .input
+                            .text(t)
                             .chars()
                             .next()
                             .filter(|c| c.is_ascii_alphanumeric())
                             .ok_or_else(|| {
-                                Error::new(t.at, "expected an alphanumeric superscript")
+                                Error::new(t.at, "expected an alphanumeric math script")
                             })?;
                         let mut g = Glyph::math(c, style);
-                        g.raised = true;
+                        g.script = if lowered {
+                            crate::layout::Script::Sub
+                        } else {
+                            crate::layout::Script::Super
+                        };
                         out.push(g);
                         if !braced || self.input.eat("}") {
                             break;
@@ -78,8 +178,8 @@ impl Parser<'_> {
                     }
                     has_base = false;
                 }
-                "=" | "+" | "-" | "*" | "/" => {
-                    for c in [' ', t.text.chars().next().unwrap(), ' '] {
+                "=" | "+" | "-" | "*" | "/" | "<" | ">" => {
+                    for c in [' ', self.input.text(t).chars().next().unwrap(), ' '] {
                         out.push(Glyph::math(c, style));
                     }
                     has_base = false;
@@ -99,7 +199,59 @@ impl Parser<'_> {
         }
     }
 
-    fn scope(&mut self, flow: &mut Flow, mut style: Style, end: &str, depth: usize) -> Result<()> {
+    fn table(&mut self, style: Style, depth: usize, at: usize) -> Result<Block> {
+        use crate::layout::TableRow;
+        let columns: Vec<char> = self
+            .input
+            .argument()?
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if columns.is_empty() || !columns.iter().all(|c| matches!(c, 'l' | 'c' | 'r')) {
+            return Err(Error::new(at, "supported table columns are l, c, and r"));
+        }
+        let mut rows = Vec::new();
+        let mut cells = Vec::new();
+        loop {
+            self.input.spaces();
+            if cells.is_empty() && self.input.eat(r"\hline") {
+                rows.push(TableRow::Rule);
+                continue;
+            }
+            let mut cell = Flow::default();
+            let previous = self.structure.current.clone();
+            let boundary = self.scope(&mut cell, style, "tabular", depth + 1)?;
+            self.structure.current = previous;
+            if !cell.blocks.is_empty() {
+                return Err(Error::new(at, "table cells require inline content"));
+            }
+            while cell.text.last().is_some_and(|g| g.c == ' ') {
+                cell.text.pop();
+            }
+            if boundary == Boundary::End && cell.text.is_empty() && cells.is_empty() {
+                break;
+            }
+            cells.push(cell.text);
+            if cells.len() > columns.len() {
+                return Err(Error::new(at, "too many cells in table row"));
+            }
+            if boundary != Boundary::Cell {
+                rows.push(TableRow::Cells(std::mem::take(&mut cells)));
+            }
+            if boundary == Boundary::End {
+                break;
+            }
+        }
+        Ok(Block::Table(columns, rows))
+    }
+
+    fn scope(
+        &mut self,
+        flow: &mut Flow,
+        mut style: Style,
+        end: &str,
+        depth: usize,
+    ) -> Result<Boundary> {
         if depth > 64 {
             return Err(self
                 .input
@@ -107,23 +259,30 @@ impl Parser<'_> {
         }
         loop {
             let t = self.input.pop()?;
-            match t.text {
-                "}" if end == "}" => return Ok(()),
+            match self.input.text(t) {
+                "}" if end == "}" => return Ok(Boundary::End),
                 "\\end" => {
                     let name = self.input.argument()?;
                     if name == end {
-                        return Ok(());
+                        return Ok(Boundary::End);
                     }
                     return Err(Error::new(t.at, format!("unexpected end of {name}")));
                 }
-                "{" => self.scope(flow, style, "}", depth + 1)?,
+                "{" => self.nested(flow, style, "}", depth + 1)?,
                 " " => flow.space(style),
                 "\n\n" | "\\par" => {
                     if !flow.text.is_empty() {
                         flow.block(Block::ParagraphBreak);
                     }
                 }
+                "&" if end == "tabular" => return Ok(Boundary::Cell),
+                "\\\\" if end == "tabular" => return Ok(Boundary::Row),
                 "\\\\" => flow.flush(),
+                "\\input" => self.input.input_file(t.at, false)?,
+                r"\include" => {
+                    flow.block(Block::PageBreak { recto: false });
+                    self.input.input_file(t.at, true)?;
+                }
                 "\\hfill" => flow.text.push(Glyph::new('\t', style)),
                 "\\vspace" => flow.block(Block::Gap(dimension(
                     &self.input.argument()?,
@@ -143,7 +302,8 @@ impl Parser<'_> {
                                 .bytes()
                                 .all(|b| b.is_ascii_alphanumeric() || b == b'.')
                         {
-                            dim.push_str(self.input.pop()?.text);
+                            let token = self.input.pop()?;
+                            dim.push_str(self.input.text(token));
                         }
                         height = dimension(&dim, style.size, t.at)?;
                     }
@@ -152,32 +312,140 @@ impl Parser<'_> {
                     }
                     flow.block(Block::Rule(height));
                 }
-                "\\section" => {
-                    self.input.expect("*")?;
+                r"\includegraphics" if self.article.graphics => {
+                    if flow.text.iter().any(|g| g.c != ' ') {
+                        return Err(Error::new(t.at, "image needs a separate paragraph"));
+                    }
+                    let size =
+                        crate::graphics::Size::parse(&self.input.options()?, style.size, t.at)?;
+                    let name = self.input.argument()?;
+                    let mut path = std::path::PathBuf::from(name.trim());
+                    if path.extension().is_none() {
+                        path.set_extension("png");
+                    }
+                    if !path
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+                    {
+                        return Err(Error::new(t.at, "supported image format is PNG"));
+                    }
+                    let file = self.input.project_file(&path, t.at)?;
+                    let image = self.article.images.load(&file, t.at)?;
+                    flow.block(Block::Image(image, size));
+                }
+                r"\maketitle" if !matches!(self.article.class, Class::Letter | Class::Beamer) => {
+                    self.title(flow, style, depth, t.at)?
+                }
+                r"\titlepage" if self.article.class == Class::Beamer => {
+                    self.title(flow, style, depth, t.at)?
+                }
+                r"\frametitle" if end == "frame" => {
                     flow.flush();
-                    flow.blocks.push(Block::Gap(6.));
                     self.group(
                         flow,
                         Style {
                             face: Face::Bold,
-                            size: self.article.size * 1.65,
+                            size: style.size * 1.4,
                             ..style
                         },
                         depth,
                     )?;
-                    flow.flush();
-                    flow.blocks.push(Block::Gap(6.));
+                    flow.block(Block::Gap(5.));
                 }
-                "\\textbf" | "\\textit" | "\\texttt" => {
-                    let face = match t.text {
+                r"\frame" if self.article.class == Class::Beamer && end == "document" => {
+                    self.input.spaces();
+                    self.input.expect("{")?;
+                    let mut frame = Flow::default();
+                    self.nested(&mut frame, style, "}", depth + 1)?;
+                    frame.flush();
+                    flow.block(Block::Frame(frame.blocks));
+                }
+                r"\opening" if end == "letter" => {
+                    flow.block(Block::Gap(style.size));
+                    self.group(flow, style, depth)?;
+                    flow.block(Block::Gap(style.size));
+                }
+                r"\closing" if end == "letter" => {
+                    flow.block(Block::Gap(style.size));
+                    let mut closing = Flow::default();
+                    self.group(&mut closing, style, depth)?;
+                    closing.block(Block::Gap(style.size * 2.));
+                    self.field(r"\signature", &mut closing, style, depth, t.at)?;
+                    flow.block(Block::LetterIndent(closing.blocks));
+                }
+                r"\chapter" if self.article.class.chapters() => {
+                    self.heading(flow, style, depth, 0)?
+                }
+                r"\section"
+                    if matches!(
+                        self.article.class,
+                        Class::Article | Class::Report | Class::Book
+                    ) =>
+                {
+                    self.heading(flow, style, depth, 1)?
+                }
+                r"\subsection"
+                    if matches!(
+                        self.article.class,
+                        Class::Article | Class::Report | Class::Book
+                    ) =>
+                {
+                    self.heading(flow, style, depth, 2)?
+                }
+                r"\subsubsection"
+                    if matches!(
+                        self.article.class,
+                        Class::Article | Class::Report | Class::Book
+                    ) =>
+                {
+                    self.heading(flow, style, depth, 3)?
+                }
+                r"\label" => self.structure.label(self.input.argument()?, t.at)?,
+                r"\ref" => {
+                    self.structure
+                        .reference(Target::Heading(self.input.argument()?), t.at);
+                    flow.text.push(Glyph::new('\0', style));
+                }
+                r"\cite" => {
+                    let keys = self.input.argument()?;
+                    flow.text.push(Glyph::new('[', style));
+                    for (i, key) in keys.split(',').map(str::trim).enumerate() {
+                        if key.is_empty() {
+                            return Err(Error::new(t.at, "expected a citation key"));
+                        }
+                        if i > 0 {
+                            flow.text.push(Glyph::new(',', style));
+                            flow.space(style);
+                        }
+                        self.structure
+                            .reference(Target::Citation(key.to_owned()), t.at);
+                        flow.text.push(Glyph::new('\0', style));
+                    }
+                    flow.text.push(Glyph::new(']', style));
+                }
+                r"\bibitem" if end == "thebibliography" => {
+                    let key = self.input.argument()?;
+                    self.bibliography_item += 1;
+                    self.structure
+                        .bibliography_item(key, self.bibliography_item, t.at)?;
+                    flow.block(Block::Item(Some(format!("[{}]", self.bibliography_item))));
+                }
+                r"\newpage" | r"\clearpage" => flow.block(Block::PageBreak { recto: false }),
+                r"\textbf" | r"\textit" | r"\emph" | r"\texttt" => {
+                    let face = match self.input.text(t) {
                         "\\textbf" => style.face.bold(),
                         "\\textit" => style.face.italic(),
+                        r"\emph" => match style.face {
+                            Face::Italic => Face::Roman,
+                            Face::BoldItalic => Face::Bold,
+                            face => face.italic(),
+                        },
                         _ => Face::Mono,
                     };
                     self.group(flow, Style { face, ..style }, depth)?;
                 }
                 "\\Large" | "\\LARGE" | "\\small" | "\\normalsize" => {
-                    style.size = self.article.font_size(t.text);
+                    style.size = self.article.font_size(self.input.text(t));
                     self.input.eat(" ");
                 }
                 "\\bfseries" => {
@@ -211,7 +479,7 @@ impl Parser<'_> {
                     )?;
                 }
                 "\\faGlobe" | "\\faEnvelope" | "\\faPhone" | "\\faLinkedinIn" => {
-                    let c = match t.text {
+                    let c = match self.input.text(t) {
                         "\\faGlobe" => '🌐',
                         "\\faEnvelope" => '✉',
                         "\\faPhone" => '☎',
@@ -226,14 +494,90 @@ impl Parser<'_> {
                         ..style
                     },
                 )?)),
+                r"\(" => flow.text.extend(self.math(r"\)", style)?),
                 "$" => flow.text.extend(self.math("$", style)?),
                 "\\begin" => {
                     let env = self.input.argument()?;
                     let mut inner = Flow::default();
                     match env.as_str() {
-                        "itemize" => {
-                            self.scope(&mut inner, style, &env, depth + 1)?;
+                        "frame" if self.article.class == Class::Beamer && end == "document" => {
+                            self.input.spaces();
+                            if matches!(self.input.peek(), "[" | "<") {
+                                return Err(Error::new(
+                                    t.at,
+                                    "frame options and overlays are unsupported",
+                                ));
+                            }
+                            if self.input.peek() == "{" {
+                                self.group(
+                                    &mut inner,
+                                    Style {
+                                        face: Face::Bold,
+                                        size: style.size * 1.4,
+                                        ..style
+                                    },
+                                    depth,
+                                )?;
+                                inner.block(Block::Gap(5.));
+                            }
+                            self.nested(&mut inner, style, "frame", depth + 1)?;
                             inner.flush();
+                            flow.block(Block::Frame(inner.blocks));
+                        }
+                        "letter" if self.article.class == Class::Letter && end == "document" => {
+                            flow.block(Block::PageBreak { recto: false });
+                            let mut sender = Flow::default();
+                            self.field(r"\address", &mut sender, style, depth, t.at)?;
+                            self.field(r"\date", &mut sender, style, depth, t.at)?;
+                            flow.block(Block::LetterIndent(sender.blocks));
+                            flow.block(Block::Gap(style.size));
+                            self.group(flow, style, depth)?;
+                            flow.flush();
+                            self.nested(flow, style, "letter", depth + 1)?;
+                            flow.block(Block::PageBreak { recto: false });
+                        }
+                        "tabular" => flow.block(self.table(style, depth, t.at)?),
+                        "center" => {
+                            self.nested(&mut inner, style, "center", depth + 1)?;
+                            inner.flush();
+                            flow.block(Block::Center(inner.blocks));
+                        }
+                        "thebibliography" => {
+                            self.input.group()?; // Widest label in the standard environment.
+                            self.bibliography_item = 0;
+                            flow.flush();
+                            let heading = if self.article.class.chapters() {
+                                flow.block(Block::PageBreak {
+                                    recto: self.article.recto_chapters,
+                                });
+                                "Bibliography"
+                            } else {
+                                "References"
+                            };
+                            let heading_style = Style {
+                                face: Face::Bold,
+                                size: style.size * 1.65,
+                                ..style
+                            };
+                            flow.text
+                                .extend(heading.chars().map(|c| Glyph::new(c, heading_style)));
+                            flow.flush();
+                            self.nested(&mut inner, style, &env, depth + 1)?;
+                            inner.flush();
+                            flow.block(Block::List(inner.blocks));
+                        }
+                        "itemize" | "enumerate" => {
+                            if env == "enumerate" {
+                                if self.enumerations.len() == 4 {
+                                    return Err(Error::new(t.at, "enumerate exceeds four levels"));
+                                }
+                                self.enumerations.push(0);
+                            }
+                            self.nested(&mut inner, style, &env, depth + 1)?;
+                            inner.flush();
+                            if env == "enumerate" {
+                                self.enumerations.pop();
+                            }
                             flow.block(Block::List(inner.blocks));
                         }
                         "minipage" => {
@@ -256,7 +600,7 @@ impl Parser<'_> {
                                 .ok_or_else(|| {
                                     Error::new(t.at, "expected a fraction of \\textwidth")
                                 })?;
-                            self.scope(&mut inner, style, &env, depth + 1)?;
+                            self.nested(&mut inner, style, &env, depth + 1)?;
                             inner.flush();
                             flow.block(Block::Mini(fraction, inner.blocks));
                         }
@@ -265,7 +609,26 @@ impl Parser<'_> {
                         }
                     }
                 }
-                "\\item" if end == "itemize" => flow.block(Block::Item),
+                "\\item" if matches!(end, "itemize" | "enumerate") => {
+                    if self.input.peek() == "["
+                        || (self.article.class == Class::Beamer && self.input.peek() == "<")
+                    {
+                        return Err(Error::new(
+                            t.at,
+                            "custom item labels and overlays are unsupported",
+                        ));
+                    }
+                    let label = if end == "enumerate" {
+                        *self.enumerations.last_mut().expect("enumerate counter") += 1;
+                        let (marker, reference) =
+                            crate::structure::item_number(&self.enumerations, t.at)?;
+                        self.structure.current = Some(reference);
+                        Some(marker)
+                    } else {
+                        None
+                    };
+                    flow.block(Block::Item(label));
+                }
                 s if self.macros.contains_key(s) => {
                     let m = &self.macros[s];
                     let mut args = Vec::new();
@@ -276,7 +639,7 @@ impl Parser<'_> {
                 }
                 "\\%" | "\\$" | "\\#" | "\\&" | "\\_" | "\\{" | "\\}" => flow
                     .text
-                    .push(Glyph::new(t.text.as_bytes()[1] as char, style)),
+                    .push(Glyph::new(self.input.text(t).as_bytes()[1] as char, style)),
                 s if s.starts_with('\\') => {
                     return Err(Error::new(t.at, format!("unsupported command {s}")))
                 }
@@ -296,13 +659,16 @@ impl Parser<'_> {
     }
 }
 
-pub fn parse(source: &str) -> Result<Article> {
+pub fn parse(input: &mut Input) -> Result<Article> {
     let mut p = Parser {
-        input: Input::new(source),
+        input,
         article: Article::default(),
+        structure: Default::default(),
+        enumerations: Vec::new(),
+        bibliography_item: 0,
         macros: HashMap::new(),
     };
-    p.article.preamble(&mut p.input, &mut p.macros)?;
+    p.article.preamble(p.input, &mut p.macros)?;
     let style = Style {
         latin_modern: p.article.latin_modern,
         face: Face::Roman,
@@ -316,6 +682,7 @@ pub fn parse(source: &str) -> Result<Article> {
         return Err(p.input.error("unexpected input after document"));
     }
     flow.flush();
+    p.structure.resolve(&mut flow.blocks)?;
     p.article.blocks = flow.blocks;
     Ok(p.article)
 }
