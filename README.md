@@ -1,21 +1,24 @@
 # Rahul TeX
 
-Rahul TeX is a lightweight LaTeX editor and PDF compiler in development for macOS. The goal is simple: open a local document, press **⌘B**, and get a PDF beside the source.
+Rahul TeX is a planned Rust command-line tool that compiles LaTeX to PDF locally. Use it directly in a terminal or through a VS Code extension that builds and previews the PDF beside your source.
 
-## First release
+## Planned usage
 
-- Open and edit existing `.tex` files with LaTeX syntax highlighting.
-- Start new documents as `.rv`, Rahul TeX's extension for plain-text LaTeX. Use **Save As** to switch between `.rv` and `.tex` when sharing a document.
-- Compile locally with bundled Tectonic and preview the PDF alongside the source. The engine may download packages that are missing from its local cache.
-- Jump from a compiler error to the relevant source line. If a build fails, keep the last successful PDF visible and label it accordingly.
+```sh
+rahul-tex build report.tex
+rahul-tex build notes.rv
+```
 
-The desktop app and downloadable builds are still in development. See the [GitHub Releases page](https://github.com/rahul2999/rahul-tex/releases) for future downloads.
+A `.rv` file contains ordinary LaTeX, just like a `.tex` file. Both go through the same compiler. By default, the CLI writes the PDF beside the source with the same base name, such as `notes.pdf`. In VS Code, **Rahul TeX: Build and Preview** will run the same CLI and show the generated PDF.
+
+The CLI and extension are in planning. Downloadable builds will be available through [GitHub Releases](https://github.com/rahul2999/rahul-tex/releases).
 
 ## Explore the repository
 
 - [Example document](examples/hello.rv) shows what a Rahul TeX source file looks like.
-- [First-release design](docs/design.md) describes the editor, compiler integration, and file format.
-- [Test plan](tests/README.md) covers the first release's core workflows.
+- [Design](docs/design.md) describes the CLI, compiler integration, and VS Code preview.
+- [Test plan](tests/README.md) covers the core workflows.
+- [Release guide](docs/releases.md) describes tag-triggered builds.
 - [Contributing](CONTRIBUTING.md) describes how to propose and submit changes.
 - [Security policy](SECURITY.md) explains how to report vulnerabilities privately.
 - [Changelog](CHANGELOG.md) tracks user-visible changes.
