@@ -26,4 +26,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md), the [first-release design](docs/design.
 
 ## Releases
 
-Create a release only when requested. Tag a verified commit on `main` with a version such as `v0.1.0`. When release automation is available, verify the draft and its downloads before publication. Use a new version if a published release needs a correction.
+Create releases only when requested. The [release guide](docs/releases.md) describes the workflow. Push an annotated version tag on a verified `main` commit, let GitHub Actions build and test the downloads for that tag, then verify the draft before publishing. Use a new version if a release needs a source correction.

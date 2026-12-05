@@ -12,4 +12,4 @@ Run the bundled Tectonic engine in a separate process and use the source directo
 
 ## Releases
 
-Start with `v0.1.0` and provide downloads for Apple Silicon and Intel Macs. After build and compile checks are in place, tag a verified commit from `main`. The planned GitHub Actions workflow will build the downloads and checksums, then prepare a draft release for review.
+The first release will provide downloads for Apple Silicon and Intel Macs. A version tag on a verified `main` commit will trigger GitHub Actions to build, test, and attach the downloads to a draft release. See the [release guide](releases.md) for the full workflow.
