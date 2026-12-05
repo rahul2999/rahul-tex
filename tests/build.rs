@@ -2072,3 +2072,228 @@ fn editor_build_returns_the_written_path_and_check_reports_layout_errors() {
     assert_eq!(bytes, fs::read(project.0.join("-entry.pdf")).unwrap());
     assert_eq!(cli(&["check", "--json"]).status.code(), Some(2));
 }
+fn text_pages(pdf: &str) -> Vec<&str> {
+    pdf.split(" 0 obj\n")
+        .filter(|object| object.contains(" Tm ("))
+        .collect()
+}
+
+#[test]
+fn chapter_layout_uses_the_class_size_leading_and_actual_page_height() {
+    let project = Project::new();
+    for (size, stretch, huge_skip) in [(10, 1., 30.), (12, 1.25, 30.)] {
+        let source = format!(
+            r"\documentclass[{size}pt,a4paper]{{report}}
+\usepackage[margin=1in]{{geometry}}\usepackage{{parskip}}\setstretch{{{stretch}}}
+\title{{\Large North\\South}}\author{{Survey team}}\date{{Autumn}}
+\begin{{document}}\maketitle\chapter*{{Preface}}First sentence.\end{{document}}"
+        );
+        let mut results = Vec::new();
+        for ext in ["tex", "rv"] {
+            let run = project.build(&format!("atlas.{ext}"), &source);
+            assert!(
+                run.status.success(),
+                "{}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+            results.push(fs::read(project.0.join("atlas.pdf")).unwrap());
+        }
+        assert_eq!(results[0], results[1]);
+        let pdf = inspect_pdf(&results[0]);
+        let pages = text_pages(&pdf);
+        assert_eq!(pages.len(), 2);
+        assert!(!pages[0].contains(" Tm (1)"));
+        assert!(pages[1].contains(" Tm (1)"));
+        let pt = 72. / 72.27;
+        let cover = text_origin(pages[0], "North").1;
+        assert!((300.0..600.0).contains(&cover));
+        let title_skip = if size == 10 { 18. } else { 22. };
+        assert!(
+            (cover - text_origin(pages[0], "South").1 - title_skip * stretch * pt).abs() < 0.01
+        );
+        let normal_skip = if size == 10 { 12. } else { 14.5 };
+        let heading = text_origin(pages[1], "Preface");
+        assert!((heading.0 - 72.).abs() < 0.01);
+        let offset = (f64::from(size) + 50. + normal_skip / 2. + huge_skip * stretch) * pt;
+        assert!((841.89 - 72. - heading.1 - offset).abs() < 0.01);
+        let gap = heading.1 - text_origin(pages[1], "First sentence.").1;
+        assert!((gap - (40. + normal_skip / 2. + normal_skip * stretch) * pt).abs() < 0.01);
+    }
+}
+
+#[test]
+fn directories_separate_numbers_short_titles_leaders_and_page_links() {
+    let p = Project::new();
+    let source = r"\documentclass[12pt]{book}\usepackage{hyperref}
+\begin{document}\tableofcontents\listoftables\chapter[Short]{Long heading}
+\section{Shore}\subsection{Tide}\begin{table}[H]Measurements\caption[Depth]{Depth in metres}\end{table}
+\end{document}";
+    assert!(p.build("coast.rv", source).status.success());
+    let pdf = p.pdf("coast.pdf");
+    let pages = text_pages(&pdf);
+    let toc = pages
+        .iter()
+        .find(|page| page.contains(" Tm (Contents)"))
+        .unwrap();
+    let a = text_origin(toc, "Short").0;
+    let b = text_origin(toc, "Shore").0;
+    let c = text_origin(toc, "Tide").0;
+    assert!(a < b && b < c);
+    assert!(toc.contains(" Tm (1.1)") && toc.contains(" Tm (.)") && !toc.contains("Long heading"));
+    let list = pages
+        .iter()
+        .find(|page| page.contains(" Tm (List of Tables)"))
+        .unwrap();
+    assert!(list.contains(" Tm (1.1)") && list.contains(" Tm (Depth)"));
+    assert!(!list.contains("Table 1.1:") && pdf.contains("/Subtype /Link"));
+}
+
+#[test]
+fn headings_stay_with_text_and_longtables_use_the_space_left_on_a_page() {
+    let p = Project::new();
+    let source = r"\documentclass[10pt,letterpaper]{article}
+\usepackage[top=4.5in,bottom=4.5in]{geometry}
+\begin{document}Opening\par\vspace{100pt}\section*{Landmarks}Following.\end{document}";
+    assert!(p.build("marks.tex", source).status.success());
+    let pdf = p.pdf("marks.pdf");
+    let pages = text_pages(&pdf);
+    assert_eq!(pages.len(), 2);
+    assert!(
+        !pages[0].contains("Landmarks")
+            && pages[1].contains("Landmarks")
+            && pages[1].contains("Following.")
+    );
+    let rows: String = (0..36).map(|i| format!("Layer {i}\\\\\n")).collect();
+    let table = format!(
+        r"\documentclass[10pt,letterpaper]{{article}}\usepackage{{longtable}}
+\usepackage[top=4in,bottom=4in]{{geometry}}
+\begin{{document}}Opening\\Next\\Third\\Fourth
+\begin{{longtable}}{{l}}\hline First head\\\endfirsthead Later head\\\endhead
+More\\\endfoot Done\\\endlastfoot {rows}\end{{longtable}}\end{{document}}"
+    );
+    assert!(p.build("layers.rv", &table).status.success());
+    let pdf = p.pdf("layers.pdf");
+    let pages = text_pages(&pdf);
+    assert!(pages.len() > 1 && pages[0].contains("Opening") && pages[0].contains("(Layer 0)"));
+    assert!(pages[0].contains("First head") && pages[0].contains("More"));
+    assert!(pages[1].contains("Later head") && pages.last().unwrap().contains("Done"));
+    for n in 0..36 {
+        assert_eq!(pdf.matches(&format!(" Tm (Layer {n})")).count(), 1);
+    }
+}
+
+#[test]
+fn punctuation_glue_and_fixed_width_cells_follow_the_surrounding_type() {
+    let p = Project::new();
+    let source = r"\documentclass[12pt,notitlepage]{report}\usepackage{parskip}
+\title{Log}\begin{document}\maketitle
+Mild. \textbf{Wide}\\Mild.\ \textbf{Normal}
+\begin{tabular}{|p{32pt}|}\hline\textbf{Portability}\\\hline
+Up down up down\\\hline Last\\\hline\end{tabular}\end{document}";
+    assert!(p.build("cells.rv", source).status.success());
+    let pdf = p.pdf("cells.pdf");
+    assert_eq!(text_pages(&pdf).len(), 1);
+    let extra = text_origin(&pdf, "Wide").0 - text_origin(&pdf, "Normal").0;
+    assert!((1.2..1.4).contains(&extra), "sentence glue {extra}");
+    assert!(pdf.contains(" Tm (Portability)"));
+    assert!(pdf.contains("LMRoman12-Regular"));
+    let gap = text_origin(&pdf, "down").1 - text_origin(&pdf, "Last").1;
+    assert!(gap >= 14.4, "final cell baseline gap {gap}");
+}
+#[test]
+fn spanning_cells_override_the_vertical_rules_for_their_own_row() {
+    let p = Project::new();
+    for (alignment, extra_rules) in [("r", 0), ("|c", 1), ("l|", 1), ("|c|", 2)] {
+        let doc = format!(
+            r"\documentclass{{article}}\begin{{document}}
+\begin{{tabular}}{{|l|r|}}North & East\\\multicolumn{{2}}{{{alignment}}}{{Both}}\\
+South & West\end{{tabular}}\end{{document}}"
+        );
+        assert!(p.build("bearings.tex", &doc).status.success());
+        assert_eq!(
+            p.pdf("bearings.pdf").matches(" re f Q").count(),
+            6 + extra_rules
+        );
+    }
+}
+
+#[test]
+fn paragraph_ending_style_sets_the_distance_between_baselines() {
+    let project = Project::new();
+    for (source, skip) in [
+        (r"{\Large Quartz}\par", 12.),
+        (r"{\Large Quartz\par}", 18.),
+        (r"{\footnotesize Quartz\par}", 9.5),
+    ] {
+        let doc = format!(
+            r"\documentclass[10pt]{{article}}\usepackage{{lmodern}}\setstretch{{1.15}}
+\begin{{document}}Start\par {source} End\end{{document}}"
+        );
+        let run = project.build("sizes.rv", &doc);
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let pdf = project.pdf("sizes.pdf");
+        let delta = text_origin(&pdf, "Start").1 - text_origin(&pdf, "Quartz").1;
+        assert!((delta - skip * 1.15 * 72. / 72.27).abs() < 0.01, "{delta}");
+    }
+}
+
+#[test]
+fn centered_figures_preserve_literal_lines_and_their_number_column() {
+    let project = Project::new();
+    let run = project.build(
+        "listing.tex",
+        r"\documentclass{article}
+\usepackage[margin=3.5in]{geometry}\usepackage{minted,float}
+\begin{document}\begin{figure}[H]\centering
+\begin{minted}[linenos,frame=lines]{text}
+Red
+  Green
+
+Blue line extending beyond the text measure with its spaces intact
+\end{minted}
+\end{figure}\end{document}",
+    );
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let pdf = project.pdf("listing.pdf");
+    let (x, y) = text_origin(&pdf, "Red");
+    let (green, next) = text_origin(&pdf, "  Green");
+    let (blue, last) = text_origin(
+        &pdf,
+        "Blue line extending beyond the text measure with its spaces intact",
+    );
+    assert_eq!((x, green, blue), (252., 252., 252.));
+    let (number, blank) = text_origin(&pdf, "3");
+    assert!(number < x && (y - next - (next - blank)).abs() < 0.01);
+    assert!((next - blank - (blank - last)).abs() < 0.01);
+}
+
+#[test]
+fn author_year_bibliographies_hang_continuation_lines() {
+    let project = Project::new();
+    fs::write(project.0.join("waves.bib"), r"@book{dune,author={Elm},title={Observations from a very long walk along the sand dunes in the morning and evening},year={2003}}").unwrap();
+    let run = project.build(
+        "waves.rv",
+        r"\documentclass[12pt]{report}
+\usepackage[left=1in,right=5in]{geometry}\usepackage{natbib}
+\begin{document}\nocite{dune}\bibliographystyle{apalike}\bibliography{waves}\end{document}",
+    );
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let pdf = project.pdf("waves.pdf");
+    assert_eq!(text_origin(&pdf, "Elm. ").0, 72.);
+    let indent = 72. + 12. * 72. / 72.27 * 0.979154;
+    assert!(pdf
+        .lines()
+        .any(|l| l.contains(&format!("1 0 0 1 {indent:.3} "))));
+}

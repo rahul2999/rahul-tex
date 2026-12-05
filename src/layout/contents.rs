@@ -64,28 +64,110 @@ pub struct Entry {
     pub physical: usize,
     pub link: Option<usize>,
     pub link_page: bool,
-    pub prefix: String,
+    pub number: String,
+    pub level: usize,
     pub title: String,
     pub page: String,
 }
-impl Entry {
-    pub fn line(&self, style: Style) -> Vec<Glyph> {
-        let linked = Style {
-            link: self.link,
+pub(super) fn directory_rows(
+    a: &Article,
+    kind: Kind,
+    style: Style,
+    x: f64,
+    width: f64,
+    rows: &mut Vec<super::Row>,
+) -> Result<(), &'static str> {
+    let mut chapter = None;
+    let em = style.em();
+    for entry in a.directory.iter().filter(|entry| entry.kind == kind) {
+        let major = kind == Kind::Contents && entry.level == usize::from(!a.class.chapters());
+        if major {
+            rows.push(super::Row::Gap(em));
+        } else if matches!(kind, Kind::Figures | Kind::Tables) {
+            let group = entry.number.rsplit_once('.').map(|(prefix, _)| prefix);
+            if chapter.is_some() && chapter != group {
+                rows.push(super::Row::Gap(10. * 72. / 72.27));
+            }
+            chapter = group;
+        }
+        let level = if major { 0 } else { entry.level };
+        let (indent, number_box) = match level {
+            0 => (0., 1.5),
+            1 => (1.5, 2.3),
+            2 => (3.8, 3.2),
+            _ => (7., 4.1),
+        };
+        let style = Style {
+            face: if major { style.face.bold() } else { style.face },
             ..style
         };
-        let mut line: Vec<_> = format!("{}{}", self.prefix, self.title)
+        let linked = Style {
+            link: entry.link,
+            ..style
+        };
+        let title_style = if entry.link_page { style } else { linked };
+        let page_style = if entry.link_page { linked } else { style };
+        let number: Vec<_> = entry
+            .number
             .chars()
-            .map(|c| Glyph::new(c, if self.link_page { style } else { linked }))
+            .map(|c| Glyph::new(c, title_style))
             .collect();
-        line.push(Glyph::new('\t', style));
-        line.extend(
-            self.page
-                .chars()
-                .map(|c| Glyph::new(c, if self.link_page { linked } else { style })),
-        );
-        line
+        let label_width: f64 = number.iter().map(Glyph::width).sum();
+        let hang = if number.is_empty() {
+            0.
+        } else {
+            (number_box * em).max(label_width + 0.25 * em)
+        };
+        let left = x + indent * em;
+        let measure = width - indent * em;
+        let title: Vec<_> = entry
+            .title
+            .chars()
+            .map(|c| Glyph::new(c, title_style))
+            .collect();
+        let page: Vec<_> = entry
+            .page
+            .chars()
+            .map(|c| Glyph::new(c, page_style))
+            .collect();
+        let page_width: f64 = page.iter().map(Glyph::width).sum();
+        let body_width = measure - hang - (2.55 * em).max(page_width);
+        if body_width < em {
+            return Err("contents entry is too narrow");
+        }
+        let mut parts = super::ragged_lines(&title, body_width);
+        if parts.is_empty() {
+            parts.push(&[]);
+        }
+        for (i, part) in parts.iter().enumerate() {
+            let mut glyphs = Vec::new();
+            if i == 0 {
+                glyphs.extend_from_slice(&number);
+                glyphs.push(Glyph::kern(hang - label_width, style));
+            } else {
+                glyphs.push(Glyph::kern(hang, style));
+            }
+            glyphs.extend_from_slice(part);
+            if i + 1 == parts.len() {
+                let used: f64 = glyphs.iter().map(Glyph::width).sum();
+                let mut space = (measure - used - page_width).max(0.);
+                if !major {
+                    let dot = Glyph::new('.', style);
+                    let pitch = dot.width() + 0.5 * em;
+                    let reserved = (1.55 * em - page_width).max(0.);
+                    while space >= reserved + pitch {
+                        glyphs.push(Glyph::kern(pitch - dot.width(), style));
+                        glyphs.push(dot.clone());
+                        space -= pitch;
+                    }
+                }
+                glyphs.push(Glyph::kern(space, style));
+                glyphs.extend_from_slice(&page);
+            }
+            rows.push(super::line(&glyphs, left, measure, false, false));
+        }
     }
+    Ok(())
 }
 
 pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
@@ -104,6 +186,17 @@ pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
                 entry.title.push(glyph.c);
             }
         }
+        // The body heading/caption carries its printed label. Lists use their
+        // own number column and an optional short title, including for captions.
+        let label = match entry.kind {
+            Kind::Figures => format!("Figure {}: ", entry.number),
+            Kind::Tables => format!("Table {}: ", entry.number),
+            Kind::Contents if entry.level > 0 => format!("{} ", entry.number),
+            _ => return,
+        };
+        if entry.title.starts_with(&label) {
+            entry.title.drain(..label.len());
+        }
     }
     fn titles(blocks: &[Block], entries: &mut [Entry]) {
         for block in blocks {
@@ -117,9 +210,10 @@ pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
                     }
                 }
                 Block::FixedBox(_, _, b)
+                | Block::TitlePage(b)
                 | Block::WideTitle(b)
                 | Block::Center(b)
-                | Block::Float(b)
+                | Block::Float { contents: b, .. }
                 | Block::List(b)
                 | Block::Mini(_, b)
                 | Block::Frame(b)
@@ -203,6 +297,7 @@ pub(super) fn conference(a: &Article) -> Result<(Vec<Page>, Vec<String>), &'stat
         };
     for row in rows_for(body, a, geo.left, width, 0., geo.text_height())? {
         match row {
+            Row::Heading { before, .. } => cursor.before_heading(before),
             Row::Gap(g) => cursor.gap += g,
             Row::PageBreak { .. } => {
                 next_column(&mut column, &mut page, &mut pages, &mut header);
@@ -212,7 +307,9 @@ pub(super) fn conference(a: &Article) -> Result<(Vec<Page>, Vec<String>), &'stat
                 height,
                 baseline,
                 marks,
+                line_size,
             } => {
+                let leading = super::text_leading(&marks, line_size, leading, a.stretch);
                 let mut top = cursor.next_top(baseline, leading, size);
                 while header + top + height > geo.text_height() {
                     if header == 0. && cursor.used == 0. && cursor.gap == 0. {

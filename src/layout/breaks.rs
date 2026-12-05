@@ -74,7 +74,9 @@ fn opportunities(text: &[Glyph], dictionary: bool) -> Vec<Break> {
                 i += 1;
             }
             let word = &text[start..i];
-            if word.len() < 5
+            // Automatic hyphenation starts after the first word of a paragraph.
+            if start == 0
+                || word.len() < 5
                 || g.style.face == Face::Mono
                 || !word.iter().all(|c| !c.in_math && c.style == g.style)
                 || word[1..].iter().any(|c| c.c.is_ascii_uppercase())
@@ -105,7 +107,8 @@ fn opportunities(text: &[Glyph], dictionary: bool) -> Vec<Break> {
 #[derive(Clone, Copy, Default)]
 struct Measure {
     width: f64,
-    spaces: f64,
+    stretch: f64,
+    shrink: f64,
     fills: usize,
 }
 
@@ -114,6 +117,17 @@ struct Path {
     cost: f64,
     previous: usize,
     fitness: usize,
+}
+
+// Quantize the glue ratio before cubing it. This integer determines both
+// the line penalty and the fitness class used to compare adjacent lines.
+fn badness(ratio: f64) -> f64 {
+    let scaled = (ratio.abs() * 297.).floor();
+    if scaled > 1290. {
+        10_000.
+    } else {
+        ((scaled.powi(3) + 131_072.) / 262_144.).floor()
+    }
 }
 
 fn best_path(
@@ -141,8 +155,9 @@ fn best_path(
         for (j, &to) in breaks.iter().enumerate().skip(i + 1) {
             let end = sums[to.end];
             let natural = end.width - start.width;
-            let spaces = end.spaces - start.spaces;
-            if natural - spaces / 3. > width + 1e-8 {
+            let stretch = end.stretch - start.stretch;
+            let shrink = end.shrink - start.shrink;
+            if natural - shrink > width + 1e-8 {
                 break;
             }
             let hyphen = if to.kind == Kind::DictionaryHyphen {
@@ -155,19 +170,19 @@ fn best_path(
             let ratio = if (delta >= 0. && unbounded_stretch) || delta.abs() < 1e-8 {
                 0.
             } else if delta < 0. {
-                delta / (spaces / 3.)
+                delta / shrink
             } else {
-                delta / (spaces / 2. + emergency_stretch)
+                delta / (stretch + emergency_stretch)
             };
-            let badness = (100. * ratio.abs().powi(3)).round().min(10_000.);
+            let badness = badness(ratio);
             if ratio < -1. || badness > tolerance {
                 continue;
             }
-            let fitness: usize = if ratio < -0.5 {
+            let fitness: usize = if ratio < 0. && badness > 12. {
                 0
-            } else if ratio <= 0.5 {
+            } else if ratio <= 0. || badness <= 12. {
                 1
-            } else if ratio <= 1. {
+            } else if badness <= 99. {
                 2
             } else {
                 3
@@ -229,7 +244,9 @@ pub(super) fn paragraph(text: &[Glyph], width: f64) -> Option<Vec<Line>> {
         let advance = g.width();
         running.width += advance;
         if g.c == ' ' {
-            running.spaces += advance;
+            let (stretch, shrink) = g.glue();
+            running.stretch += stretch;
+            running.shrink += shrink;
         }
         if g.c == '\t' {
             running.fills += 1;
@@ -251,4 +268,17 @@ pub(super) fn paragraph(text: &[Glyph], width: f64) -> Option<Vec<Line>> {
             text[0].style.size,
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::badness;
+
+    #[test]
+    fn glue_rounding_preserves_the_adjacent_line_fitness_threshold() {
+        assert_eq!(badness(-0.501), 12.);
+        assert_eq!(badness(-0.503), 13.);
+        assert_eq!(badness(1.), 100.);
+        assert_eq!(badness(f64::INFINITY), 10_000.);
+    }
 }

@@ -60,12 +60,18 @@ pub struct Style {
     pub size: f64,
     pub link: Option<usize>,
 }
+impl Style {
+    pub(crate) fn em(self) -> f64 {
+        self.size * crate::fonts::latin_modern(self).map_or(1., |font| font.quad)
+    }
+}
 #[derive(Clone)]
 pub struct Glyph {
     pub c: char,
     pub style: Style,
     in_math: bool,
     url_text: bool,
+    space_factor: u16,
     formula: Option<std::rc::Rc<math::MathBox>>,
 }
 pub fn icon(c: char) -> bool {
@@ -81,6 +87,7 @@ impl Glyph {
             style,
             in_math: false,
             url_text: false,
+            space_factor: 1000,
             formula: None,
         }
     }
@@ -89,6 +96,46 @@ impl Glyph {
             url_text: true,
             ..Self::new(c, style)
         }
+    }
+    pub fn space_after(text: &[Glyph], style: Style) -> Self {
+        let mut space = Self::new(' ', style);
+        if !style.latin_modern || style.face == Face::Mono {
+            return space;
+        }
+        let mut prior = text
+            .iter()
+            .rev()
+            .skip_while(|g| matches!(g.c, ')' | ']' | '\'' | '’' | '”'));
+        if let Some(last) = prior.next() {
+            let factor = match last.c {
+                '.' | '?' | '!' => 3000,
+                ':' => 2000,
+                ';' => 1500,
+                ',' => 1250,
+                _ => 1000,
+            };
+            if !prior.next().is_some_and(|g| g.c.is_ascii_uppercase()) || factor == 1000 {
+                space.space_factor = factor;
+            }
+        }
+        space
+    }
+    fn glue(&self) -> (f64, f64) {
+        if self.c != ' ' {
+            return (0., 0.);
+        }
+        let factor = f64::from(self.space_factor) / 1000.;
+        let base = self.advance();
+        (base * factor / 2., base / (3. * factor))
+    }
+    pub(crate) fn kern(width: f64, style: Style) -> Self {
+        Self::formula(
+            math::MathBox {
+                width,
+                ..Default::default()
+            },
+            style,
+        )
     }
     pub fn math(c: char, mut style: Style) -> Self {
         // The standard PDF Roman face has the WinAnsi plus-minus glyph.
@@ -133,7 +180,15 @@ impl Glyph {
             f64::from(below) * self.style.size / 1000.,
         )
     }
-    fn width(&self) -> f64 {
+    pub(crate) fn width(&self) -> f64 {
+        let width = self.advance();
+        if self.space_factor >= 2000 {
+            width + width / 3.
+        } else {
+            width
+        }
+    }
+    fn advance(&self) -> f64 {
         if let Some(b) = &self.formula {
             return b.width;
         }
@@ -198,25 +253,45 @@ pub enum TableRow {
 }
 
 pub mod contents;
+mod listing;
 pub enum Block {
+    ChapterStart,
+    HeadingSkip(f64),
+    HeadingEnd(f64),
+    TitlePage(Vec<Block>),
     WideTitle(Vec<Block>),
     Entry(usize, Vec<Glyph>),
     Directory(contents::Kind, Style),
     Numbering(contents::Numbering),
     PageStyle(bool),
-    Float(Vec<Block>),
+    Float {
+        contents: Vec<Block>,
+        top: bool,
+    },
     Geometry(crate::article::Geometry),
     Bibliography,
     Equations(math::Alignment),
     Image(usize, crate::graphics::Size),
     Table(table::Columns, Vec<TableRow>),
-    PageBreak { recto: bool },
-    Text(Vec<Glyph>),
+    PageBreak {
+        recto: bool,
+    },
+    Text(Vec<Glyph>, Option<f64>),
+    Listing {
+        lines: Vec<Vec<Glyph>>,
+        style: Style,
+        numbers: bool,
+        frame: bool,
+    },
     Display(Vec<Glyph>),
     ParagraphBreak,
     Gap(f64),
     Rule(f64, Option<crate::color::Rgb>),
     List(Vec<Block>),
+    HangingList {
+        entries: Vec<Vec<Glyph>>,
+        style: Style,
+    },
     Frame(Vec<Block>),
     AuthorBreak,
     Center(Vec<Block>),
@@ -283,20 +358,31 @@ pub type Page = Vec<Positioned>;
 // Coordinates inside a row are measured from its top edge, positive downwards.
 #[derive(Clone)]
 enum Row {
+    Heading {
+        before: f64,
+        lines: usize,
+    },
     PageBreak {
         recto: bool,
     },
     Gap(f64),
     Ink {
+        line_size: Option<f64>,
         height: f64,
         baseline: Option<f64>,
         marks: Page,
     },
 }
-fn baseline_skip(size: f64) -> f64 {
+pub(crate) fn baseline_skip(size: f64) -> f64 {
     let pt = 72. / 72.27;
     let points = size / pt;
-    let skip = if points <= 10.01 {
+    let skip = if points <= 7.01 {
+        points + 1.
+    } else if points <= 8.01 {
+        9.5
+    } else if points <= 9.01 {
+        11.
+    } else if points <= 10.01 {
         12.
     } else if points <= 11.01 {
         13.6
@@ -306,6 +392,10 @@ fn baseline_skip(size: f64) -> f64 {
         18.
     } else if points <= 17.29 {
         22.
+    } else if points <= 20.75 {
+        25.
+    } else if points <= 24.89 {
+        30.
     } else {
         points * 1.2
     };
@@ -317,9 +407,15 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
     let fills = glyphs.iter().filter(|g| g.c == '\t').count();
     let extra = (width - natural).max(0.);
     let glue = extra / fills.max(1) as f64;
-    let spaces = glyphs.iter().filter(|g| g.c == ' ').count();
-    let word_spacing = if spaces > 0 && fills == 0 && !centered && (justify || natural > width) {
-        (width - natural) / spaces as f64
+    let delta = width - natural;
+    let capacity = |g: &Glyph| if delta < 0. { g.glue().1 } else { g.glue().0 };
+    let ratio = if fills == 0 && !centered && (justify || delta < 0.) {
+        let total: f64 = glyphs.iter().map(capacity).sum();
+        if total > 0. {
+            delta / total
+        } else {
+            0.
+        }
     } else {
         0.
     };
@@ -348,15 +444,30 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
         }
         let mut text = String::from(g.c);
         let mut advance = g.width();
-        if !icon(g.c) {
-            while let Some(next) = glyphs
-                .next_if(|n| n.formula.is_none() && n.style == g.style && n.c != '\t' && !icon(n.c))
-            {
+        if !icon(g.c) && g.space_factor == 1000 {
+            while let Some(next) = glyphs.next_if(|n| {
+                n.formula.is_none()
+                    && n.style == g.style
+                    && n.space_factor == 1000
+                    && n.c != '\t'
+                    && !icon(n.c)
+            }) {
                 text.push(next.c);
                 advance += next.width();
             }
         }
-        advance += word_spacing * text.bytes().filter(|&c| c == b' ').count() as f64;
+        let spaces = text.bytes().filter(|&c| c == b' ').count();
+        let mut word_spacing = 0.;
+        if spaces > 0 {
+            let glue = if g.c == ' ' {
+                g.clone()
+            } else {
+                Glyph::new(' ', g.style)
+            };
+            let adjustment = ratio * capacity(&glue);
+            advance += adjustment * spaces as f64;
+            word_spacing = adjustment + glue.width() - glue.advance();
+        }
         let style = g.style;
         let y = baseline;
         marks.push(Positioned {
@@ -372,6 +483,7 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
         x += advance;
     }
     Row::Ink {
+        line_size: None,
         height: baseline + depth,
         baseline: Some(baseline),
         marks,
@@ -426,7 +538,7 @@ fn wrap(
         for (idx, g) in rest.iter().enumerate() {
             if g.c == ' ' {
                 last_space = Some(idx);
-                shrink += g.width() / 3.;
+                shrink += g.glue().1;
             }
             measured += g.width();
             if measured - shrink > width {
@@ -443,6 +555,52 @@ fn wrap(
     Ok(())
 }
 
+// Centered and hanging text uses natural word spaces. Break at the last
+// fitting word, keeping an indivisible word together if it fits on a new line.
+fn ragged_lines(glyphs: &[Glyph], width: f64) -> Vec<&[Glyph]> {
+    let mut lines = Vec::new();
+    let mut rest = glyphs;
+    while let Some(start) = rest.iter().position(|g| g.c != ' ') {
+        rest = &rest[start..];
+        let mut advance = 0.;
+        let mut space = None;
+        let mut end = rest.len();
+        for (n, g) in rest.iter().enumerate() {
+            if g.c == ' ' {
+                space = Some(n);
+            }
+            advance += g.width();
+            if advance > width {
+                end = space.unwrap_or(n.max(1));
+                break;
+            }
+        }
+        let part = &rest[..end];
+        if let Some(last) = part.iter().rposition(|g| g.c != ' ') {
+            lines.push(&part[..=last]);
+        }
+        rest = &rest[end..];
+    }
+    lines
+}
+
+fn text_leading(marks: &[Positioned], line_size: Option<f64>, fallback: f64, stretch: f64) -> f64 {
+    if let Some(size) = line_size {
+        return baseline_skip(size) * stretch;
+    }
+    let mut size = None;
+    for m in marks {
+        match m.mark {
+            Mark::Text { style, .. } if size.is_none_or(|s| s == style.size) => {
+                size = Some(style.size)
+            }
+            Mark::Anchor(_) | Mark::Note(_) | Mark::PageStyle(_) => (),
+            _ => return fallback,
+        }
+    }
+    size.map_or(fallback, |s| baseline_skip(s) * stretch)
+}
+
 // Interline glue depends on the actual ink on both sides of a baseline.
 // A rule clears the preceding depth. Explicit vertical skips remain signed.
 #[derive(Clone, Copy, Default)]
@@ -456,7 +614,7 @@ impl Cursor {
         let glue = match (self.depth, baseline) {
             (Some(depth), Some(ascent)) => {
                 let available = leading - depth - ascent;
-                if available < 0. {
+                if available < -1e-8 {
                     72. / 72.27
                 } else {
                     available
@@ -467,6 +625,11 @@ impl Cursor {
         };
         (self.used + self.gap + glue).max(0.)
     }
+    fn before_heading(&mut self, before: f64) {
+        if self.used > 0. {
+            self.gap = self.gap.max(before);
+        }
+    }
     fn place(&mut self, top: f64, height: f64, baseline: Option<f64>) {
         self.used = top + height;
         self.gap = 0.;
@@ -475,6 +638,13 @@ impl Cursor {
 }
 
 fn pack(rows: Vec<Row>, leading: f64) -> (f64, Option<f64>, Page) {
+    pack_with_stretch(rows, leading, None)
+}
+fn pack_with_stretch(
+    rows: Vec<Row>,
+    leading: f64,
+    stretch: Option<f64>,
+) -> (f64, Option<f64>, Page) {
     let mut cursor = Cursor::default();
     // A top-aligned TeX box takes its reference point from the first node.
     // When it starts with vertical glue, that reference is the top of the box.
@@ -483,14 +653,17 @@ fn pack(rows: Vec<Row>, leading: f64) -> (f64, Option<f64>, Page) {
     let mut marks = vec![];
     for row in rows {
         match row {
+            Row::Heading { before, .. } => cursor.before_heading(before),
             Row::PageBreak { .. } => (),
             Row::Gap(g) => cursor.gap += g,
             Row::Ink {
                 height,
                 baseline,
                 marks: line,
+                line_size,
             } => {
-                let top = cursor.next_top(baseline, leading, 0.);
+                let skip = stretch.map_or(leading, |s| text_leading(&line, line_size, leading, s));
+                let top = cursor.next_top(baseline, skip, 0.);
                 if marks.is_empty() {
                     first = if starts_with_glue {
                         Some(0.)
@@ -519,10 +692,17 @@ pub fn rotated_box(
     let mut body = math::MathBox::default();
     for block in blocks {
         let part = match block {
-            Block::Text(text) => math::MathBox::from_glyphs(text),
+            Block::Text(text, _) => math::MathBox::from_glyphs(text),
             Block::Table(columns, rows) => {
-                let (width, mut rows) =
-                    table::layout(columns, rows, a, 0., f64::INFINITY, f64::INFINITY)?;
+                let (width, mut rows) = table::layout(
+                    columns,
+                    rows,
+                    a,
+                    0.,
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::INFINITY,
+                )?;
                 let row = rows.pop().ok_or("empty rotated table")?;
                 let Row::Ink {
                     height, mut marks, ..
@@ -573,7 +753,7 @@ pub fn rotated_box(
 }
 
 fn is_fill(b: &Block) -> bool {
-    matches!(b, Block::Text(gs) if gs.iter().all(|g| matches!(g.c, ' ' | '\t')))
+    matches!(b, Block::Text(gs, _) if gs.iter().all(|g| matches!(g.c, ' ' | '\t')))
 }
 fn rows_for(
     blocks: &[Block],
@@ -583,11 +763,60 @@ fn rows_for(
     paragraph_gap: f64,
     page_height: f64,
 ) -> Result<Vec<Row>, &'static str> {
+    rows_for_aligned(blocks, a, x, width, paragraph_gap, page_height, false)
+}
+
+fn center_rows(rows: &mut [Row], x: f64, width: f64) {
+    for row in rows {
+        if let Row::Ink { marks, .. } = row {
+            let ink = marks.iter().filter(|m| {
+                !matches!(m.mark, Mark::Anchor(_) | Mark::PageStyle(_) | Mark::Note(_))
+            });
+            let Some(left) = ink.clone().map(|m| m.x).reduce(f64::min) else {
+                continue;
+            };
+            let right = ink
+                .map(|m| {
+                    m.x + match m.mark {
+                        Mark::Circle { radius, .. } => 2. * radius,
+                        Mark::PageStyle(_) | Mark::Anchor(_) | Mark::Note(_) => 0.,
+                        Mark::Rectangle { width, .. } => width,
+                        Mark::Text { width, .. }
+                        | Mark::Delimiter { width, .. }
+                        | Mark::Radical { width, .. }
+                        | Mark::Rule { width, .. } => width,
+                        Mark::Image { placement, .. } | Mark::Rotated { placement, .. } => {
+                            placement.width
+                        }
+                    }
+                })
+                .fold(x, f64::max);
+            let shift = x + (width - (right - left)).max(0.) / 2. - left;
+            for m in marks {
+                m.x += shift;
+            }
+        }
+    }
+}
+
+fn rows_for_aligned(
+    blocks: &[Block],
+    a: &Article,
+    x: f64,
+    width: f64,
+    paragraph_gap: f64,
+    page_height: f64,
+    centered: bool,
+) -> Result<Vec<Row>, &'static str> {
+    let mut heading_start = None;
     let mut rows = vec![];
     let mut i = 0;
     while i < blocks.len() {
-        match &blocks[i] {
+        let block = &blocks[i];
+        let start = rows.len();
+        match block {
             Block::PageStyle(v) => rows.push(Row::Ink {
+                line_size: None,
                 height: 0.,
                 baseline: None,
                 marks: vec![Positioned {
@@ -600,7 +829,18 @@ fn rows_for(
             Block::WideTitle(_) => return Err("conference title must precede the columns"),
             Block::Entry(id, text) => {
                 let start = rows.len();
-                wrap(text, x, width, false, &mut rows)?;
+                let caption = matches!(
+                    a.directory[*id].kind,
+                    contents::Kind::Figures | contents::Kind::Tables
+                );
+                if caption
+                    && !text.is_empty()
+                    && text.iter().map(Glyph::width).sum::<f64>() <= width
+                {
+                    rows.push(line(text, x, width, true, false));
+                } else {
+                    wrap(text, x, width, false, &mut rows)?;
+                }
                 if let Some(Row::Ink { marks, .. }) = rows.get_mut(start) {
                     marks.push(Positioned {
                         x,
@@ -609,6 +849,7 @@ fn rows_for(
                     });
                 } else {
                     rows.push(Row::Ink {
+                        line_size: None,
                         height: 0.,
                         baseline: None,
                         marks: vec![Positioned {
@@ -620,41 +861,118 @@ fn rows_for(
                 }
             }
             Block::Directory(kind, style) => {
-                for item in a.directory.iter().filter(|item| item.kind == *kind) {
-                    let text = item.line(*style);
-                    wrap(&text, x, width, false, &mut rows)?;
+                contents::directory_rows(a, *kind, *style, x, width, &mut rows)?;
+            }
+            Block::HeadingSkip(before) => {
+                heading_start = Some(rows.len());
+                rows.push(Row::Heading {
+                    before: *before,
+                    lines: 0,
+                });
+            }
+            Block::HeadingEnd(after) => {
+                let gap = if matches!(blocks.get(i + 1), Some(Block::HangingList { .. }))
+                    && a.class.chapters()
+                {
+                    after - a.paragraph_gap()
+                } else {
+                    *after
+                };
+                rows.push(Row::Gap(gap));
+                if let Some(start) = heading_start.take() {
+                    let count = rows.len() - start - 1;
+                    if let Row::Heading { lines, .. } = &mut rows[start] {
+                        *lines = count;
+                    }
                 }
             }
-            Block::Float(contents) => {
+            Block::ChapterStart => {
+                let normal = a.font_size(r"\normalsize");
+                rows.push(Row::Ink {
+                    line_size: None,
+                    height: normal,
+                    baseline: Some(normal),
+                    marks: vec![],
+                });
+                rows.push(Row::Gap(50. * 72. / 72.27 + a.paragraph_gap()));
+            }
+            Block::TitlePage(fields) => {
+                let normal = a.font_size(r"\normalsize");
+                let leading = baseline_skip(normal) * a.stretch;
+                // The standard title page has one flexible skip above the
+                // fields and two below (including the final page break).
+                let prior = std::mem::take(&mut rows);
+                let mut prior = prior.as_slice();
+                while matches!(prior.first(), Some(Row::Gap(_))) {
+                    prior = &prior[1..];
+                }
+                let (float_height, _, mut marks) = pack(prior.to_vec(), leading);
+                let header = if prior.is_empty() {
+                    0.
+                } else {
+                    float_height + 20. * 72. / 72.27
+                };
+                let title = rows_for(fields, a, x, width, 0., page_height)?;
+                let (height, _, mut text) = pack_with_stretch(title, leading, Some(a.stretch));
+                let first_leading =
+                    text_leading(&text[..text.len().min(1)], None, leading, a.stretch);
+                let first_ascent = text.first().map_or(0., |m| m.y);
+                let fixed = header
+                    + normal
+                    + 60. * 72. / 72.27
+                    + a.paragraph_gap()
+                    + (first_leading - first_ascent).max(0.);
+                let below = normal + leading;
+                let top = fixed + ((page_height - fixed - height - below) / 3.).max(0.);
+                for m in &mut text {
+                    m.y += top;
+                }
+                marks.append(&mut text);
+                marks.push(Positioned {
+                    x,
+                    y: 0.,
+                    mark: Mark::PageStyle(false),
+                });
+                rows.push(Row::Ink {
+                    line_size: None,
+                    height: top + height,
+                    baseline: None,
+                    marks,
+                });
+            }
+            Block::Float { contents, .. } => {
+                let float_skip = if a.size >= 12. { 14. } else { 12. } * 72. / 72.27;
                 let inner = rows_for(contents, a, x, width, paragraph_gap, page_height)?;
                 let (height, baseline, marks) = pack(
                     inner.clone(),
                     baseline_skip(a.font_size(r"\normalsize")) * a.stretch,
                 );
-                rows.push(Row::Gap(a.size * 0.5));
+                rows.push(Row::Gap(float_skip));
                 if height > page_height || inner.iter().any(|r| matches!(r, Row::PageBreak { .. }))
                 {
                     rows.extend(inner);
                 } else {
                     rows.push(Row::Ink {
+                        line_size: None,
                         height,
                         baseline,
                         marks,
                     });
                 }
-                rows.push(Row::Gap(a.size * 0.5));
+                rows.push(Row::Gap(float_skip));
             }
             Block::Numbering(_) | Block::Geometry(_) => {
                 return Err("unexpected nested page geometry")
             }
             Block::PageBreak { recto } => rows.push(Row::PageBreak { recto: *recto }),
             Block::ParagraphBreak => {
-                if matches!(blocks.get(i + 1), Some(Block::Text(_))) {
+                if matches!(blocks.get(i + 1), Some(Block::Text(..))) {
                     rows.push(Row::Gap(paragraph_gap));
                 }
             }
             Block::Gap(g) => rows.push(Row::Gap(*g)),
             Block::Rule(h, color) => rows.push(Row::Ink {
+                line_size: None,
                 height: *h,
                 baseline: None,
                 marks: vec![Positioned {
@@ -667,6 +985,20 @@ fn rows_for(
                     },
                 }],
             }),
+            Block::Listing {
+                lines,
+                style,
+                numbers,
+                frame,
+            } => rows.extend(listing::rows(
+                lines,
+                *style,
+                a.font_size(r"\tiny"),
+                a.stretch,
+                *numbers,
+                *frame,
+                (x, width),
+            )),
             Block::Bibliography => return Err("unresolved bibliography"),
             Block::Item(..) => return Err("unexpected list item"),
             Block::Equations(equations) => equations.display(x, width, &mut rows)?,
@@ -675,8 +1007,36 @@ fn rows_for(
                 wrap(gs, x, width, true, &mut rows)?;
                 rows.push(Row::Gap(4.));
             }
-            Block::Text(gs) if !is_fill(&blocks[i]) => wrap(gs, x, width, false, &mut rows)?,
-            Block::Text(_) => (),
+            Block::Text(gs, size) if !is_fill(&blocks[i]) => {
+                let start = rows.len();
+                if centered {
+                    for part in ragged_lines(gs, width) {
+                        rows.push(line(part, x, width, false, false));
+                    }
+                } else {
+                    wrap(gs, x, width, false, &mut rows)?;
+                }
+                for row in &mut rows[start..] {
+                    if let Row::Ink { line_size, .. } = row {
+                        *line_size = *size;
+                    }
+                }
+            }
+            Block::Text(..) => (),
+            Block::HangingList { entries, style } => {
+                let indent = style.em();
+                // The first line projects into the list margin. Subsequent
+                // lines use the narrower measure, even after a page break.
+                for (n, entry) in entries.iter().enumerate() {
+                    if n > 0 {
+                        rows.push(Row::Gap((a.size - 2.) * 72. / 72.27));
+                    }
+                    let mut text = Vec::with_capacity(entry.len() + 1);
+                    text.push(Glyph::kern(-indent, *style));
+                    text.extend_from_slice(entry);
+                    wrap(&text, x + indent, width - indent, false, &mut rows)?;
+                }
+            }
             Block::List(contents) => {
                 let start = contents
                     .iter()
@@ -817,6 +1177,7 @@ fn rows_for(
                     });
                 }
                 rows.push(Row::Ink {
+                    line_size: None,
                     height,
                     baseline: Some(height - placement.depth - inset),
                     marks,
@@ -825,13 +1186,15 @@ fn rows_for(
             Block::Table(columns, contents) => {
                 if matches!(contents.first(), Some(TableRow::Rule { .. }))
                     && i > 0
-                    && matches!(&blocks[i - 1], Block::Text(_))
+                    && matches!(&blocks[i - 1], Block::Text(..))
                 {
                     rows.push(Row::Gap(0.5 * a.font_size(r"\normalsize")));
                 }
-                rows.extend(table::layout(columns, contents, a, x, width, page_height)?.1);
+                rows.extend(
+                    table::layout(columns, contents, a, x, width, page_height, page_height)?.1,
+                );
                 if matches!(contents.last(), Some(TableRow::Rule { .. }))
-                    && matches!(blocks.get(i + 1), Some(Block::Text(_)))
+                    && matches!(blocks.get(i + 1), Some(Block::Text(..)))
                 {
                     rows.push(Row::Gap(0.5 * a.font_size(r"\normalsize")));
                 }
@@ -864,33 +1227,15 @@ fn rows_for(
                 if centered_image && i > 0 {
                     rows.push(Row::Gap(image_skip));
                 }
-                let mut inner = rows_for(contents, a, x, width, paragraph_gap, page_height)?;
-                for row in &mut inner {
-                    if let Row::Ink { marks, .. } = row {
-                        let left = marks.iter().map(|m| m.x).fold(f64::INFINITY, f64::min);
-                        let right = marks
-                            .iter()
-                            .map(|m| {
-                                m.x + match m.mark {
-                                    Mark::Circle { radius, .. } => 2. * radius,
-                                    Mark::PageStyle(_) | Mark::Anchor(_) | Mark::Note(_) => 0.,
-                                    Mark::Rectangle { width, .. } => width,
-                                    Mark::Text { width, .. }
-                                    | Mark::Delimiter { width, .. }
-                                    | Mark::Radical { width, .. }
-                                    | Mark::Rule { width, .. } => width,
-                                    Mark::Image { placement, .. }
-                                    | Mark::Rotated { placement, .. } => placement.width,
-                                }
-                            })
-                            .fold(x, f64::max);
-                        let shift = x + (width - (right - left)) / 2. - left;
-                        for m in marks {
-                            m.x += shift;
-                        }
-                    }
-                }
-                rows.extend(inner);
+                rows.extend(rows_for_aligned(
+                    contents,
+                    a,
+                    x,
+                    width,
+                    paragraph_gap,
+                    page_height,
+                    true,
+                )?);
                 if centered_image && i + 1 < blocks.len() {
                     rows.push(Row::Gap(image_skip));
                 }
@@ -914,6 +1259,7 @@ fn rows_for(
                 }
                 rows.push(Row::PageBreak { recto: false });
                 rows.push(Row::Ink {
+                    line_size: None,
                     height: available,
                     baseline: None,
                     marks,
@@ -959,11 +1305,15 @@ fn rows_for(
                     }
                 }
                 rows.push(Row::Ink {
+                    line_size: None,
                     height,
                     baseline,
                     marks,
                 });
             }
+        }
+        if centered && !matches!(block, Block::Listing { .. } | Block::Center(_)) {
+            center_rows(&mut rows[start..], x, width);
         }
         i += 1;
     }
@@ -980,10 +1330,46 @@ fn paginate(a: &Article) -> Result<(Vec<Page>, Vec<String>), &'static str> {
     let mut pages = Vec::new();
     let mut geometry = a.page;
     let mut rest = &a.blocks[..];
-    while let Some(index) = rest
-        .iter()
-        .position(|b| matches!(b, Block::Geometry(_) | Block::Numbering(_)))
-    {
+    while let Some(index) = rest.iter().position(|b| {
+        matches!(
+            b,
+            Block::Geometry(_) | Block::Numbering(_) | Block::TitlePage(_)
+        )
+    }) {
+        if matches!(rest[index], Block::TitlePage(_)) {
+            // Top floats preceding a title belong on that page. Finish any
+            // preceding body material before laying out the cover.
+            let start = rest[..index]
+                .iter()
+                .rposition(|b| !matches!(b, Block::Float { top: true, .. } | Block::ParagraphBreak))
+                .map_or(0, |n| n + 1);
+            typeset_section(
+                &rest[..start],
+                a,
+                geometry,
+                &mut pages,
+                false,
+                &mut labels,
+                numbering,
+                origin,
+            )?;
+            origin = pages.len();
+            typeset_section(
+                &rest[start..=index],
+                a,
+                geometry,
+                &mut pages,
+                false,
+                &mut labels,
+                numbering,
+                origin,
+            )?;
+            if !a.two_sided {
+                origin = pages.len();
+            }
+            rest = &rest[index + 1..];
+            continue;
+        }
         typeset_section(
             &rest[..index],
             a,
@@ -1015,6 +1401,52 @@ fn paginate(a: &Article) -> Result<(Vec<Page>, Vec<String>), &'static str> {
         origin,
     )?;
     Ok((pages, labels))
+}
+
+// Keep a section heading with the first following line or unsplittable box.
+fn heading_fits(
+    mut cursor: Cursor,
+    rows: &[Row],
+    mut lines: usize,
+    available: f64,
+    leading: f64,
+    stretch: f64,
+    topskip: f64,
+) -> bool {
+    for (i, row) in rows.iter().enumerate() {
+        match row {
+            Row::PageBreak { .. } => break,
+            Row::Heading {
+                before,
+                lines: count,
+            } => {
+                cursor.before_heading(*before);
+                lines = i + 1 + count;
+            }
+            Row::Gap(g) => cursor.gap += g,
+            Row::Ink {
+                height,
+                baseline,
+                marks,
+                line_size,
+            } if *height > 0. => {
+                let top = cursor.next_top(
+                    *baseline,
+                    text_leading(marks, *line_size, leading, stretch),
+                    topskip,
+                );
+                cursor.place(top, *height, *baseline);
+                if cursor.used > available {
+                    return false;
+                }
+                if i >= lines {
+                    break;
+                }
+            }
+            Row::Ink { .. } => (),
+        }
+    }
+    true
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1066,15 +1498,64 @@ fn typeset_section(
             *used = 0.;
             pages.push(std::mem::take(page));
         };
-    for row in rows_for(
-        blocks,
-        a,
-        geometry.left,
-        geometry.text_width(),
-        if a.parskip { topskip * 0.5 } else { 0. },
-        height,
-    )? {
+    let mut rest = blocks;
+    let mut prepared = Vec::new().into_iter();
+    loop {
+        let Some(row) = prepared.next() else {
+            if rest.is_empty() {
+                break;
+            }
+            if let Block::Table(cols, body) = &rest[0] {
+                if cols.long {
+                    let available = (height - cursor.used - cursor.gap - note_height).min(height);
+                    let (_, chunks) = table::layout(
+                        cols,
+                        body,
+                        a,
+                        geometry.left,
+                        geometry.text_width(),
+                        height,
+                        available,
+                    )?;
+                    prepared = chunks.into_iter();
+                    rest = &rest[1..];
+                    continue;
+                }
+            }
+            let count = rest
+                .iter()
+                .position(|b| matches!(b, Block::Table(cols, _) if cols.long))
+                .unwrap_or(rest.len());
+            prepared = rows_for(
+                &rest[..count],
+                a,
+                geometry.left,
+                geometry.text_width(),
+                a.paragraph_gap(),
+                height,
+            )?
+            .into_iter();
+            rest = &rest[count..];
+            continue;
+        };
         match row {
+            Row::Heading { before, lines } => {
+                cursor.before_heading(before);
+                if !page.is_empty()
+                    && !heading_fits(
+                        cursor,
+                        prepared.as_slice(),
+                        lines,
+                        height - note_height,
+                        leading,
+                        a.stretch,
+                        topskip,
+                    )
+                {
+                    close_page(pages, &mut page, &mut note_marks, &mut note_height);
+                    cursor = Cursor::default();
+                }
+            }
             Row::PageBreak { recto } => {
                 if !page.is_empty() {
                     close_page(pages, &mut page, &mut note_marks, &mut note_height);
@@ -1088,6 +1569,7 @@ fn typeset_section(
             Row::Ink {
                 height: h,
                 baseline,
+                line_size,
                 marks,
             } => {
                 if h == 0.
@@ -1126,6 +1608,7 @@ fn typeset_section(
                         incoming.extend(foot);
                     }
                 }
+                let leading = text_leading(&marks, line_size, leading, a.stretch);
                 let mut top = cursor.next_top(baseline, leading, topskip);
                 if !page.is_empty()
                     && top

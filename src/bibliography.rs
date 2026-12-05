@@ -54,7 +54,7 @@ impl Order {
 }
 
 pub enum Formatted {
-    Native(Vec<Block>),
+    Native(Block),
     Generated {
         source: String,
         path: PathBuf,
@@ -208,6 +208,7 @@ impl Bibliography {
         }
         let mut seen = HashMap::<String, usize>::new();
         let mut blocks = Vec::new();
+        let mut hanging = Vec::new();
         for (index, (key, mut label)) in selected.into_iter().zip(labels).enumerate() {
             let entry = &db.entries[key];
             let number = index + 1;
@@ -220,17 +221,23 @@ impl Bibliography {
             };
             label.push_str(&suffix);
             structure.bibliography_item(key.into(), label, entry.at)?;
-            blocks.push(Block::Item(
-                Some(if author_year {
-                    String::new()
-                } else {
-                    format!("[{number}]")
-                }),
-                style.color,
-            ));
-            blocks.push(Block::Text(entry.format(style, &suffix)?));
+            let text = entry.format(style, &suffix)?;
+            if author_year {
+                hanging.push(text);
+            } else {
+                blocks.push(Block::Item(Some(format!("[{number}]")), style.color));
+                blocks.push(Block::Text(text, Some(style.size)));
+            }
         }
-        Ok(Some(Formatted::Native(blocks)))
+        let block = if author_year {
+            Block::HangingList {
+                entries: hanging,
+                style,
+            }
+        } else {
+            Block::List(blocks)
+        };
+        Ok(Some(Formatted::Native(block)))
     }
 }
 

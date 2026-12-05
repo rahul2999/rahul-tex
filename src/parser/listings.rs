@@ -167,33 +167,27 @@ impl Parser<'_> {
             face: Face::Mono,
             ..style
         };
-        if frame {
-            flow.block(Block::Rule(0.4, style.color));
-        }
         let mut comment = false;
-        for (i, line) in text.lines().enumerate() {
+        let mut lines = Vec::new();
+        for line in text.lines() {
             let line = line.replace('\t', "    ");
             if !line.bytes().all(|b| (32..=126).contains(&b)) {
                 return Err(Error::new(at, "expected printable ASCII in listing"));
             }
-            if numbers {
-                flow.text
-                    .extend(format!("{}  ", i + 1).chars().map(|c| Glyph::new(c, mono)));
-            }
+            let mut glyphs = Vec::new();
             if language == "java" {
-                java_line(&line, &mut comment, mono, &mut flow.text);
+                java_line(&line, &mut comment, mono, &mut glyphs);
             } else {
-                spelling(&line, mono, &mut flow.text);
+                spelling(&line, mono, &mut glyphs);
             }
-            if flow.text.is_empty() {
-                flow.block(Block::Gap(mono.size));
-            } else {
-                flow.flush();
-            }
+            lines.push(glyphs);
         }
-        if frame {
-            flow.block(Block::Rule(0.4, style.color));
-        }
+        flow.block(Block::Listing {
+            lines,
+            style: mono,
+            numbers,
+            frame,
+        });
         Ok(())
     }
 }

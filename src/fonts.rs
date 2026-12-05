@@ -40,6 +40,7 @@ pub fn extended(c: char) -> Option<(u8, char)> {
 
 pub struct Font {
     pub resource: usize,
+    pub quad: f64,
     pub name: &'static str,
     pub descriptor: &'static str,
     pub widths: [u16; 118],
@@ -77,8 +78,9 @@ pub fn latin_modern(style: Style) -> Option<&'static Font> {
         return None;
     }
     let index = match style.face {
+        Face::Roman if style.size >= 11. * 72. / 72.27 => 6,
         Face::Roman => 0,
-        Face::Bold if style.size >= 12. => 5,
+        Face::Bold if style.size >= 11. * 72. / 72.27 => 5,
         Face::Bold => 1,
         Face::Italic => 2,
         Face::Mono => 3,

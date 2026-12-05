@@ -17,6 +17,7 @@ impl MathBox {
             height,
             baseline: Some(ascent),
             mut marks,
+            ..
         } = line(glyphs, 0., width, false, false)
         else {
             unreachable!()
@@ -295,6 +296,7 @@ impl Alignment {
                 }));
             }
             rows.push(Row::Ink {
+                line_size: None,
                 height: ascent + descent,
                 baseline: Some(ascent),
                 marks,

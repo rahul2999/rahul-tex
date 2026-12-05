@@ -15,6 +15,9 @@ struct Flow {
 
 impl Flow {
     fn flush(&mut self) {
+        self.finish_line(None);
+    }
+    fn finish_line(&mut self, size: Option<f64>) {
         // End a paragraph by discarding its final glue node. Separate groups can
         // contribute distinct spaces, including after the last word on a filled line.
         if self.text.last().is_some_and(|g| g.c == ' ') {
@@ -22,7 +25,7 @@ impl Flow {
         }
         if !self.text.is_empty() {
             self.blocks
-                .push(Block::Text(std::mem::take(&mut self.text)));
+                .push(Block::Text(std::mem::take(&mut self.text), size));
         }
     }
     fn block(&mut self, b: Block) {
@@ -123,6 +126,29 @@ impl Parser<'_> {
         if !self.article.fields.contains_key(r"\title") {
             return Err(Error::new(at, "title page needs a title in the preamble"));
         }
+        if self.article.title_page {
+            let mut fields = Flow::default();
+            for (name, size, gap) in [
+                (r"\title", r"\LARGE", 0.),
+                (r"\subtitle", r"\Large", 1.),
+                (r"\author", r"\large", 3.),
+                (r"\institute", r"\large", 1.),
+                (r"\date", r"\large", 1.5),
+            ] {
+                if self.article.fields.contains_key(name) {
+                    if gap > 0. {
+                        fields.block(Block::Gap(gap * style.em() + self.article.paragraph_gap()));
+                    }
+                    let face = Style {
+                        size: self.article.font_size(size),
+                        ..style
+                    };
+                    self.field(name, &mut fields, face, depth, at)?;
+                }
+            }
+            flow.block(Block::TitlePage(vec![Block::Center(fields.blocks)]));
+            return Ok(());
+        }
         let mut title = Flow::default();
         for name in [r"\title", r"\subtitle", r"\author", r"\institute", r"\date"] {
             if self.article.fields.contains_key(name) {
@@ -149,7 +175,7 @@ impl Parser<'_> {
                     while let Some(left) = groups.next() {
                         if let Some(right) = groups.next() {
                             title.block(Block::Mini(0.49, vec![Block::Center(left)]));
-                            title.block(Block::Text(vec![Glyph::new('\t', face)]));
+                            title.block(Block::Text(vec![Glyph::new('\t', face)], None));
                             title.block(Block::Mini(0.49, vec![Block::Center(right)]));
                         } else {
                             title.block(Block::Center(left));
@@ -174,7 +200,8 @@ impl Parser<'_> {
         &mut self,
         flow: &mut Flow,
         kind: crate::layout::contents::Kind,
-        prefix: String,
+        level: usize,
+        number: String,
         title: String,
     ) {
         let id = self.article.directory.len();
@@ -188,7 +215,8 @@ impl Parser<'_> {
         };
         self.article.directory.push(crate::layout::contents::Entry {
             kind,
-            prefix,
+            number,
+            level,
             title,
             page: "1".into(),
             physical: 0,
@@ -224,14 +252,50 @@ impl Parser<'_> {
         } else {
             style
         };
-        flow.flush();
+        flow.block(Block::Gap(10. * 72. / 72.27));
         let caption = if figure { "Figure" } else { "Table" };
         let label = format!("{caption} {number}: ");
         flow.text
             .extend(label.chars().map(|c| Glyph::new(c, label_style)));
         self.group(flow, style, depth)?;
-        self.entry(flow, kind, String::new(), short);
+        self.entry(flow, kind, 1, number, short);
         Ok(())
+    }
+    fn start_heading(&self, flow: &mut Flow, style: Style, level: usize) -> Style {
+        if level == 0 {
+            flow.block(Block::PageBreak {
+                recto: self.article.recto_chapters,
+            });
+            flow.block(Block::ChapterStart);
+        } else {
+            let ex = 0.43 * self.article.font_size(r"\normalsize");
+            flow.block(Block::HeadingSkip(if level == 1 { 3.5 } else { 3.25 } * ex));
+        }
+        Style {
+            face: Face::Bold,
+            size: self
+                .article
+                .font_size([r"\Huge", r"\Large", r"\large", r"\normalsize"][level]),
+            ..style
+        }
+    }
+    fn end_heading(&self, flow: &mut Flow, level: usize) {
+        let ex = 0.43 * self.article.font_size(r"\normalsize");
+        let after = match level {
+            0 => 40. * 72. / 72.27 + self.article.paragraph_gap(),
+            1 => 2.3 * ex,
+            _ => 1.5 * ex,
+        };
+        flow.block(Block::HeadingEnd(after));
+    }
+    fn named_heading(&self, flow: &mut Flow, style: Style, text: &str) {
+        let level = usize::from(!self.article.class.chapters());
+        let face = self.start_heading(flow, style, level);
+        flow.block(Block::Text(
+            text.chars().map(|c| Glyph::new(c, face)).collect(),
+            Some(face.size),
+        ));
+        self.end_heading(flow, level);
     }
     fn heading(&mut self, flow: &mut Flow, style: Style, depth: usize, level: usize) -> Result<()> {
         let starred = self.input.eat("*");
@@ -241,22 +305,15 @@ impl Parser<'_> {
         } else {
             self.input.options()?
         };
-        let mut prefix = String::new();
-        if level == 0 {
-            flow.block(Block::PageBreak {
-                recto: self.article.recto_chapters,
-            });
-        }
-        flow.block(Block::Gap(6.));
-        let heading = Style {
-            face: Face::Bold,
-            size: self.article.size * [1.85, 1.65, 1.3, 1.1][level],
-            ..style
-        };
+        let mut number = String::new();
+        let heading = self.start_heading(flow, style, level);
         if numbered {
-            let number = self.structure.step(level, self.article.class.chapters());
+            number = self.structure.step(level, self.article.class.chapters());
             if level == 0 {
-                prefix = format!("{number} ");
+                let chapter_style = Style {
+                    size: self.article.font_size(r"\huge"),
+                    ..heading
+                };
                 let kind = if self.structure.appendix {
                     "Appendix"
                 } else {
@@ -265,41 +322,44 @@ impl Parser<'_> {
                 flow.text.extend(
                     format!("{kind} {number}")
                         .chars()
-                        .map(|c| Glyph::new(c, heading)),
+                        .map(|c| Glyph::new(c, chapter_style)),
                 );
-                flow.flush();
+                flow.block(Block::Gap(20. * 72. / 72.27 + self.article.paragraph_gap()));
             } else {
                 flow.text
                     .extend(number.chars().map(|c| Glyph::new(c, heading)));
                 flow.space(heading);
+                if self.article.class.chapters() {
+                    // Section numbers are separated from their titles by a quad.
+                    let space = Glyph::new(' ', heading);
+                    flow.text
+                        .push(Glyph::kern(heading.em() - space.width(), heading));
+                }
             }
         }
         self.group(flow, heading, depth)?;
         if numbered {
-            self.entry(flow, crate::layout::contents::Kind::Contents, prefix, short);
+            self.entry(
+                flow,
+                crate::layout::contents::Kind::Contents,
+                level,
+                number,
+                short,
+            );
         }
-        flow.block(Block::Gap(6.));
+        self.end_heading(flow, level);
         Ok(())
     }
     fn bibliography_heading(&mut self, flow: &mut Flow, style: Style) {
-        flow.flush();
-        let heading = if self.article.class.chapters() {
-            flow.block(Block::PageBreak {
-                recto: self.article.recto_chapters,
-            });
-            "Bibliography"
-        } else {
-            flow.block(Block::Gap(0.65 * style.size));
-            "References"
-        };
-        let heading_style = Style {
-            face: Face::Bold,
-            size: style.size * 1.65,
-            ..style
-        };
-        flow.text
-            .extend(heading.chars().map(|c| Glyph::new(c, heading_style)));
-        flow.flush();
+        self.named_heading(
+            flow,
+            style,
+            if self.article.class.chapters() {
+                "Bibliography"
+            } else {
+                "References"
+            },
+        );
     }
 
     fn partial_rule(
@@ -393,7 +453,7 @@ impl Parser<'_> {
             if inner
                 .blocks
                 .iter()
-                .any(|b| !matches!(b, Block::Text(_) | Block::Table(..)))
+                .any(|b| !matches!(b, Block::Text(..) | Block::Table(..)))
             {
                 return Err(Error::new(
                     at,
@@ -562,7 +622,7 @@ impl Parser<'_> {
                 }
                 self.group(&mut cell, style, depth)?;
             }
-            let (span, align) = if self.input.eat(r"\multicolumn") {
+            let (span, format) = if self.input.eat(r"\multicolumn") {
                 let span = self
                     .input
                     .argument()?
@@ -579,7 +639,14 @@ impl Parser<'_> {
                     _ => return Err(Error::new(at, "expected l, c or r for multicolumn")),
                 };
                 self.group(&mut cell, style, depth)?;
-                (span, Some(code))
+                (
+                    span,
+                    Some(crate::layout::table::SpanFormat {
+                        align: code,
+                        left_rule: options.starts_with('|'),
+                        right_rule: options.ends_with('|'),
+                    }),
+                )
             } else {
                 (1, None)
             };
@@ -603,7 +670,7 @@ impl Parser<'_> {
                 blocks: cell.blocks,
                 text: cell.text,
                 span,
-                align,
+                format,
                 row_span,
                 cell_width,
             });
@@ -660,10 +727,16 @@ impl Parser<'_> {
                     return Err(Error::new(t.at, format!("unexpected end of {name}")));
                 }
                 "{" => self.nested(flow, style, "}", depth + 1)?,
-                " " => flow.space(style),
+                " " => {
+                    if flow.text.last().is_some_and(|g| g.c != '\t') {
+                        flow.text.push(Glyph::space_after(&flow.text, style));
+                    }
+                }
+                r"\ " => flow.space(style),
                 "\n\n" | "\\par" => {
                     if !flow.text.is_empty() {
-                        flow.block(Block::ParagraphBreak);
+                        flow.finish_line(Some(style.size));
+                        flow.blocks.push(Block::ParagraphBreak);
                     }
                 }
                 "&" if matches!(end, "tabular" | "longtable" | "tabularx") => {
@@ -672,7 +745,7 @@ impl Parser<'_> {
                 "\\\\" if matches!(end, "tabular" | "longtable" | "tabularx") => {
                     return Ok(Boundary::Row)
                 }
-                "\\\\" => flow.flush(),
+                "\\\\" => flow.finish_line(Some(style.size)),
                 "\\input" => self.input.input_file(t.at, false)?,
                 r"\include" => {
                     flow.block(Block::PageBreak { recto: false });
@@ -1040,31 +1113,12 @@ impl Parser<'_> {
                         r"\listoffigures" => Kind::Figures,
                         _ => Kind::Tables,
                     };
-                    if self.article.class.chapters() {
-                        flow.block(Block::PageBreak {
-                            recto: self.article.recto_chapters,
-                        });
-                    }
                     let name = if kind == Kind::Contents {
                         &self.article.contents_name
                     } else {
                         kind.title()
                     };
-                    flow.block(Block::Text(
-                        name.chars()
-                            .map(|c| {
-                                Glyph::new(
-                                    c,
-                                    Style {
-                                        size: style.size * 1.65,
-                                        face: Face::Bold,
-                                        ..style
-                                    },
-                                )
-                            })
-                            .collect(),
-                    ));
-                    flow.block(Block::Gap(style.size));
+                    self.named_heading(flow, style, name);
                     flow.block(Block::Directory(kind, style));
                 }
                 r"\addcontentsline" if end == "document" => {
@@ -1075,7 +1129,12 @@ impl Parser<'_> {
                         "lot" => Kind::Tables,
                         _ => return Err(Error::new(t.at, "unsupported contents list")),
                     };
-                    let _level = self.input.argument()?;
+                    let level = match self.input.argument()?.as_str() {
+                        "chapter" | "part" => 0,
+                        "subsection" => 2,
+                        "subsubsection" => 3,
+                        _ => 1,
+                    };
                     let mut item = Flow::default();
                     self.group(&mut item, style, depth)?;
                     if !item.blocks.is_empty() || item.text.iter().any(|g| g.c == '\0') {
@@ -1085,6 +1144,7 @@ impl Parser<'_> {
                     self.entry(
                         flow,
                         kind,
+                        level,
                         String::new(),
                         item.text.iter().map(|g| g.c).collect(),
                     );
@@ -1103,6 +1163,7 @@ impl Parser<'_> {
                     self.entry(
                         flow,
                         crate::layout::contents::Kind::Bookmark,
+                        0,
                         String::new(),
                         title,
                     );
@@ -1408,7 +1469,10 @@ impl Parser<'_> {
                             } else {
                                 inner.blocks
                             };
-                            flow.block(Block::Float(blocks));
+                            flow.block(Block::Float {
+                                contents: blocks,
+                                top: flags.is_empty() || flags.contains('t'),
+                            });
                         }
                         "tabular" | "longtable" | "tabularx"
                             if env == "tabular"
@@ -1555,7 +1619,7 @@ pub fn parse(input: &mut Input) -> Result<Article> {
     let order = std::mem::take(&mut p.article.bib_order);
     let entries = match bib.finish(p.input, order, &mut p.structure)? {
         None => None,
-        Some(crate::bibliography::Formatted::Native(blocks)) => Some(blocks),
+        Some(crate::bibliography::Formatted::Native(block)) => Some(block),
         Some(crate::bibliography::Formatted::Generated {
             source,
             path,
@@ -1592,7 +1656,7 @@ pub fn parse(input: &mut Input) -> Result<Article> {
                 document.bibliography_item(key, label, at)?;
             }
             p.structure = document;
-            Some(items.blocks)
+            Some(Block::List(items.blocks))
         }
     };
     p.structure.resolve(&mut flow.blocks, entries, &p.article)?;
