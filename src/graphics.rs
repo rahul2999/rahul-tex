@@ -1,6 +1,10 @@
 //! Validate project images once and reuse the same PDF object at every placement.
+mod form;
+mod pdf_page;
+mod svg;
 use crate::article::dimension;
 use crate::input::{Error, Result};
+pub use form::Form;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
@@ -8,19 +12,22 @@ const LIMIT: usize = 32 << 20;
 use std::path::{Path, PathBuf};
 
 pub struct Image {
-    pub width: u32,
-    pub height: u32,
     pub data: ImageData,
     natural: (f64, f64),
 }
 
 pub enum ImageData {
+    Vector(Form),
     Png {
+        width: u32,
+        height: u32,
         gray: bool,
         pixels: Vec<u8>,
         alpha: Vec<u8>,
     },
     Jpeg {
+        width: u32,
+        height: u32,
         bytes: Vec<u8>,
         space: &'static str,
         inverted: bool,
@@ -30,13 +37,19 @@ pub enum ImageData {
 #[derive(Default)]
 pub struct Images {
     pub items: Vec<Image>,
-    paths: HashMap<PathBuf, usize>,
+    paths: HashMap<(PathBuf, usize), usize>,
     decoded: usize,
 }
 
 impl Images {
-    pub fn load(&mut self, path: &Path, at: usize) -> Result<usize> {
-        if let Some(id) = self.paths.get(path) {
+    pub fn load(&mut self, path: &Path, page: Option<usize>, at: usize) -> Result<usize> {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let pdf = ext.eq_ignore_ascii_case("pdf");
+        if page.is_some() && !pdf {
+            return Err(Error::new(at, "page is only supported for PDF graphics"));
+        }
+        let key = (path.to_owned(), page.unwrap_or(1));
+        if let Some(id) = self.paths.get(&key) {
             return Ok(*id);
         }
         let fail = |message: String| Error::new(at, format!("{}: {message}", path.display()));
@@ -54,14 +67,41 @@ impl Images {
                 .fill_buf()
                 .map_err(|e| fail(e.to_string()))?
                 .starts_with(&[0xff, 0xd8]);
-        let (image, cost) = if is_jpeg {
+        let (image, cost) = if pdf || ext.eq_ignore_ascii_case("svg") {
+            let mut bytes = Vec::new();
+            reader
+                .take(limit as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| fail(e.to_string()))?;
+            let input_size = bytes.len();
+            if input_size > limit {
+                return Err(fail("image budget exceeded".into()));
+            }
+            let (form, natural) = if pdf {
+                pdf_page::read(bytes, key.1, limit)
+            } else {
+                svg::read(&bytes, limit)
+            }
+            .map_err(fail)?;
+            let cost = input_size.max(form.size());
+            if cost > limit {
+                return Err(fail("image budget exceeded".into()));
+            }
+            (
+                Image {
+                    data: ImageData::Vector(form),
+                    natural,
+                },
+                cost,
+            )
+        } else if is_jpeg {
             read_jpeg(reader, limit).map_err(fail)?
         } else {
             read_png(reader, limit).map_err(fail)?
         };
         let id = self.items.len();
         self.items.push(image);
-        self.paths.insert(path.to_owned(), id);
+        self.paths.insert(key, id);
         self.decoded += cost;
         Ok(id)
     }
@@ -111,10 +151,10 @@ fn read_png(file: BufReader<File>, limit: usize) -> std::result::Result<(Image, 
     }
     Ok((
         Image {
-            width: w,
-            height: h,
             natural,
             data: ImageData::Png {
+                width: w,
+                height: h,
                 gray,
                 pixels,
                 alpha,
@@ -168,10 +208,10 @@ fn read_jpeg(file: impl Read, limit: usize) -> std::result::Result<(Image, usize
     let cost = size.max(bytes.len());
     Ok((
         Image {
-            width,
-            height,
             natural,
             data: ImageData::Jpeg {
+                width,
+                height,
                 bytes,
                 space,
                 inverted: adobe && info.pixel_format == PixelFormat::CMYK32,
@@ -316,6 +356,7 @@ enum Operation {
 
 #[derive(Default)]
 pub struct Size {
+    pub page: Option<usize>,
     operations: Vec<Operation>,
     keep_aspect: bool,
 }
@@ -341,6 +382,15 @@ impl Size {
                         bounds.height = Some(extent);
                         bounds.total_height = key.trim() == "totalheight";
                     }
+                }
+                "page" => {
+                    size.page = Some(
+                        val.trim()
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|&n| n > 0)
+                            .ok_or_else(|| Error::new(at, "expected a positive PDF page number"))?,
+                    )
                 }
                 "origin" => origin = Origin::parse(val, at)?,
                 "angle" => size.rotate(val, origin, at)?,
@@ -464,9 +514,9 @@ mod tests {
     #[test]
     fn image_transforms_respect_option_order_baselines_and_rotation_origins() {
         let image = Image {
-            width: 12,
-            height: 8,
             data: ImageData::Png {
+                width: 12,
+                height: 8,
                 gray: false,
                 pixels: vec![],
                 alpha: vec![],
@@ -514,8 +564,8 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/documents/parts/signal.png");
         let mut images = Images::default();
-        assert_eq!(images.load(&path, 0).unwrap(), 0);
-        assert_eq!(images.load(&path, 0).unwrap(), 0);
+        assert_eq!(images.load(&path, None, 0).unwrap(), 0);
+        assert_eq!(images.load(&path, None, 0).unwrap(), 0);
         let image = &images.items[0];
         let ImageData::Png { pixels, alpha, .. } = &image.data else {
             panic!("expected PNG")

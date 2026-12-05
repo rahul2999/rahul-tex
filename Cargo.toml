@@ -9,6 +9,9 @@ repository = "https://github.com/rahul2999/rahul-tex"
 readme = "README.md"
 
 [dependencies]
+hayro-syntax = { version = "0.9.0", default-features = false }
+roxmltree = "0.20.0"
+svgtypes = "0.15.3"
 jpeg-decoder = { version = "0.3.2", default-features = false }
 png = "0.18.1"
 

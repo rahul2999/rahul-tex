@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added project-local SVG and PDF support to `\includegraphics`. SVG paths and shapes stay sharp at any scale. Set `page=N` to include a page from a multi-page PDF with its crop, rotation, artwork and fonts.
+
 - Added `\rotatebox` for inline text and `tabular` tables, including rotated labels in cells. `\includegraphics` now embeds grayscale, RGB and CMYK JPEGs and reuses the compressed image across placements.
 
 - Added mid-document margin changes, saved page layouts and restoration through `geometry`. PNG graphics can now rotate by a specified angle, scale before or after rotation and use a chosen rotation origin.
