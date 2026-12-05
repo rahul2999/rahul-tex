@@ -26,3 +26,7 @@ __pycache__/
 # Release packaging and its build-time tools
 /dist/
 /tools/release/node_modules/
+
+# Local documentation builds
+/site/
+/.venv-docs/

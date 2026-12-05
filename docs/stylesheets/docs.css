@@ -1,0 +1,47 @@
+/* Keep the reader and the code samples independent of third-party font services. */
+:root {
+  --md-text-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --md-code-font: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #153f38;
+  --md-primary-fg-color--dark: #102f2a;
+  --md-accent-fg-color: #087263;
+  --md-typeset-a-color: #09695b;
+  --md-code-bg-color: #f2f6f4;
+}
+[data-md-color-scheme="slate"] {
+  --md-hue: 174;
+  --md-primary-fg-color: #122e2a;
+  --md-primary-fg-color--dark: #0b211e;
+  --md-accent-fg-color: #84dcca;
+  --md-typeset-a-color: #8bd8c7;
+}
+.md-header__title { font-weight: 650; }
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 500;
+  letter-spacing: -.035em;
+  line-height: 1.12;
+}
+.md-typeset h2 { font-weight: 600; letter-spacing: -.025em; }
+.md-typeset .intro {
+  color: var(--md-default-fg-color--light);
+  font-size: 1rem;
+  line-height: 1.65;
+}
+.md-typeset .md-button {
+  border-radius: .25rem;
+  font-size: .76rem;
+  margin: 0 .35rem .35rem 0;
+}
+.md-typeset .md-button--primary { background-color: var(--md-typeset-a-color); border-color: var(--md-typeset-a-color); }
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary { color: #102c27; }
+.md-typeset .grid.cards > ul > li {
+  border-radius: .35rem;
+  padding: 1rem;
+}
+.md-typeset .grid.cards .twemoji { color: var(--md-typeset-a-color); }
+.md-typeset .grid.cards p:last-child { margin-bottom: 0; }
+.md-typeset pre > code { border-radius: .25rem; }

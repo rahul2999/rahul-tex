@@ -2,6 +2,8 @@
 
 Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone Rust CLI from a terminal, or use it in VS Code for linting and side-by-side preview. Both `.tex` and `.rv` contain ordinary LaTeX and use the same compiler. The executable includes its fonts and graphics readers and builds supported documents offline.
 
+Read the [documentation](https://rahul2999.github.io/rahul-tex/) or follow the [installation guide in this checkout](docs/guides/installation.md).
+
 ## Build and run
 
 Rahul TeX is in development. Build the CLI from source using Git and rustup. Run these commands in a terminal.
