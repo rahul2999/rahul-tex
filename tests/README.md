@@ -41,6 +41,8 @@ Run `npm test` in `editors/vscode` for dependency-free lint and path tests. Buil
 
 ## GitHub and release checks
 
+Run `python3 -m unittest discover -s tools/release` with Python 3.12 to test tag eligibility, changelog selection, dry runs and bundle checksums. The [release guide](../docs/releases.md) explains how to run the four-platform packaging and desktop smoke tests through Actions.
+
 - Before publishing, exercise the example build and artifact steps in release CI with the packaged release candidate and its checksum. After publishing, run the documented workflow in a test repository against the pinned public release on a push and a fork pull request without repository secrets. Verify the PDF artifact and confirm that a broken build fails the check.
 - Run CLI tests and clean-install smoke tests for the packaged binaries on macOS arm64 and x64, Linux x64, and Windows x64. Install the VSIX in desktop VS Code on macOS, Linux, and Windows and exercise build, preview, and failure recovery. Record the combinations actually tested.
 - Use the same representative ZIP fixture for the terminal, VS Code, and CI acceptance checks. Run routine compiler tests without network access.

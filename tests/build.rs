@@ -1317,7 +1317,7 @@ fn graphics_directories_and_bounding_boxes_work_together() {
         include_bytes!("fixtures/documents/parts/signal.png"),
     )
     .unwrap();
-    let doc = r"\documentclass{article}\usepackage{graphicx}\graphicspath{{missing/}{images/}}
+    let doc = r"\documentclass{article}\usepackage{graphicx}\graphicspath{{missing/}{images}}
 \begin{document}\includegraphics[width=60pt,height=18pt,keepaspectratio]{patch}\par
 \includegraphics[height=18pt,width=60pt]{patch.png}\end{document}";
     let check = project.build("bounded.rv", doc);

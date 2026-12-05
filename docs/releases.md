@@ -1,14 +1,16 @@
 # Releasing Rahul TeX
 
-This guide describes the release workflow to implement once the CLI can be built and packaged. The [design](design.md#first-release) defines the first release scope and supported platform targets.
+Pushing a version tag starts the [release workflow](../.github/workflows/release.yml). It builds the tagged commit, tests the packaged downloads, and attaches them to a draft GitHub Release. Publishing the draft is a separate maintainer action.
+
+## Try the workflow without a tag
+
+Once the workflow is on the default branch, open **Actions → Release → Run workflow** and choose the branch to test. The manual run exercises the same build, packaging, desktop preview tests and checksum checks. Download `release-bundle` from the workflow run to inspect the files. A dry run can use the development version and the Unreleased changelog.
 
 ## Prepare and tag a release
 
-1. Prepare the CLI version and a dated changelog entry in a regular PR. Use the changelog as the source for release notes, including the supported platforms and any installation requirements.
-2. After the PR merges, fetch `origin/main`. Pick the full SHA of a commit on `main` with a successful build and test run for that exact SHA. Confirm the CLI version, changelog and intended tag agree.
-3. Create an annotated version tag on that commit. Show the user the tag, its target commit, and the checks for that commit. After the user reviews and explicitly approves the push, push only that tag to start the GitHub Actions release workflow.
-
-Set `release_commit` to the full SHA that passed CI and `release_tag` to the approved tag name before creating the local tag.
+1. In a regular PR, set the CLI version in `Cargo.toml`, update the root package entry in `Cargo.lock`, and add a nonempty dated changelog section such as `## 0.1.0 - 2026-12-05`. The VSIX uses the version in `editors/vscode/package.json`. Bump it when shipping an updated plugin.
+2. After merging, choose a verified commit on `main`. The release tag is `v` followed by the exact CLI version. The workflow checks that the tag still resolves to the triggering commit, that the commit is reachable from `origin/main`, and that its changelog has release notes. An older commit on `main` is eligible if it already contains the workflow.
+3. Create an annotated tag locally. Set the two variables to the intended version tag and full commit SHA.
 
 ```sh
 release_commit=REPLACE_WITH_VERIFIED_COMMIT_SHA
@@ -18,21 +20,29 @@ git fetch origin main &&
   git tag -a "$release_tag" "$release_commit" -m "Rahul TeX $release_tag"
 ```
 
-After the user has reviewed the tag and explicitly approved the push, run this in the same shell with `release_tag` still set.
+Show the user the tag, target commit and verification results. After they approve pushing the tag, push only that tag.
 
 ```sh
 git push origin "refs/tags/$release_tag"
 ```
 
-## GitHub Actions
+## Downloads and checks
 
-- **CI** builds and tests pull requests and pushes to `main`. Use a consistent check name so it can become a required check in the `main` ruleset after the workflow is running.
-- **Validate the release tag** before packaging. Resolve the tag to its commit, confirm the commit is reachable from `origin/main`, and check the version against the CLI and changelog. Build the tagged commit even if `main` moves during the run.
-- **Build and test the downloads** for each supported CLI platform and architecture. Reuse the same build commands in CI and in the release workflow. Follow the [cross-platform release checks](../tests/README.md#github-and-release-checks) for the packaged standalone CLI and VSIX. Verify that the CLI builds supported files without network access or an installed TeX distribution. Test the representative Overleaf ZIP workflow and report the tested OS and architecture combinations in the release notes. Include applicable third-party notices with the downloads.
-- **Package and verify** each download with the version and architecture in its filename. If platform signing or notarization is configured, finish and verify them before hashing the final files. Produce a `SHA256SUMS` file for the exact downloads. Keep the signing status explicit in release notes.
-- **Create a draft GitHub Release** for the existing tag only after every build and smoke test passes. Attach the CLI downloads, the verified VSIX, the checksums, and the release notes. Build jobs use read-only repository access. Give `contents: write` only to the job that creates the draft and attaches assets. Pin workflow actions to reviewed commit SHAs and build with the committed Rust dependency lockfile.
-- **Support a dry run** that exercises packaging and smoke tests without creating a version tag or GitHub Release. For a failed tagged run, rerun it after a transient failure. If the source needs a fix, merge the fix and tag a new version. A rerun can reuse an unpublished draft for the same tag.
+| Download | GitHub-hosted build and test platform |
+| --- | --- |
+| `rahul-tex-<version>-macos-arm64.tar.gz` | Apple Silicon, macOS 15 |
+| `rahul-tex-<version>-macos-x64.tar.gz` | Intel, macOS 15 |
+| `rahul-tex-<version>-linux-x64.tar.gz` | x64 Linux, built on Ubuntu 22.04 with glibc |
+| `rahul-tex-<version>-windows-x64.zip` | Windows x64, MSVC |
+| `rahul-tex-<plugin-version>.vsix` | Packaged once and installed for the desktop tests on all four runners |
+| `SHA256SUMS` | SHA-256 digests of the five downloads |
+
+Each CLI archive contains the executable, the project license and third-party notices. The native jobs use the pinned Rust toolchain and vendored crates with `--locked --offline`. They run the Rust tests, unpack the archive, verify the executable version, and build both example formats with an empty PATH. The PDFs must be byte-identical. The jobs also install the shared VSIX into an isolated profile and exercise builds, preview and error recovery with the unpacked CLI.
+
+Release-only npm tools are pinned in `tools/release/package-lock.json`. The build jobs have read-only repository access. The draft job receives write access after all four native jobs and asset verification pass. It rechecks the tag, attaches the downloads and checksum file, and compares GitHub’s uploaded asset digests with the local files. The dated changelog section supplies the draft notes.
 
 ## Review and publish
 
-Before publishing, check the draft against the tagged commit and the successful Actions run. Verify the downloads and checksums for the supported platforms, check the VSIX, and review the release notes. Publish after review. Published GitHub releases are immutable in this repository, so distribute corrections as a new version.
+Inspect the draft notes, tag target and assets. Download the packages and `SHA256SUMS` into the same directory. On Linux, run `sha256sum -c SHA256SUMS`. On macOS, use `shasum -a 256 -c SHA256SUMS`. On Windows, use `Get-FileHash -Algorithm SHA256` to compare downloads with the listed values. These builds have no Developer ID signature, Apple notarization or Windows publisher signature.
+
+Rerun failed jobs after a transient failure. A rerun can complete the existing draft for the same tag and keeps any edited notes. A published release stops the upload job. For a source correction, merge the fix and prepare a new version tag. Publish the draft only after the listed downloads have been reviewed.

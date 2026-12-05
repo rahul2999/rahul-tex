@@ -10,6 +10,17 @@ function within(folder, file) {
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
 }
 
+// Rust canonicalizes Windows input files to extended-length paths. Keep the
+// editor's workspace spelling so diagnostics and watched documents share a URI.
+function workspacePath(state, file) {
+  if (within(state.root, file)) return file;
+  if (!state.canonicalRoot) return undefined;
+  const root = path.toNamespacedPath(state.canonicalRoot);
+  const target = path.toNamespacedPath(file);
+  if (within(root, target)) return path.join(state.root, path.relative(root, target));
+  return undefined;
+}
+
 async function executable(setting) {
   if (path.isAbsolute(setting)) return setting;
   if (!setting || /[\\/]/.test(setting)) throw new Error('Set rahulTex.executablePath to an absolute CLI path or a name on PATH.');
@@ -59,4 +70,4 @@ function characterOffset(line, column) {
   return offset;
 }
 
-module.exports = { runCompiler, characterOffset, within };
+module.exports = { runCompiler, characterOffset, within, workspacePath };

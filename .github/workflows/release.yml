@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+
+jobs:
+  prepare:
+    name: Verify release source
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.source.outputs.version }}
+      plugin: ${{ steps.source.outputs.plugin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        run: python3 tools/release/release.py prepare --sha "$GITHUB_SHA" --tag "$RELEASE_TAG"
+      - run: python3 -m unittest discover -s tools/release
+
+  plugin:
+    name: Package VS Code extension
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --prefix tools/release --ignore-scripts --no-audit --no-fund
+      - run: npm test --prefix editors/vscode
+      - name: Build VSIX
+        working-directory: editors/vscode
+        env:
+          PLUGIN_VERSION: ${{ needs.prepare.outputs.plugin }}
+        run: |
+          mkdir -p ../../dist
+          ../../tools/release/node_modules/.bin/vsce package --no-dependencies --out "../../dist/rahul-tex-$PLUGIN_VERSION.vsix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-vsix
+          path: dist/*.vsix
+          if-no-files-found: error
+          overwrite: true
+
+  cli:
+    name: Build and smoke-test ${{ matrix.platform }}
+    needs: [prepare, plugin]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos-arm64, runner: macos-15, target: aarch64-apple-darwin }
+          - { platform: macos-x64, runner: macos-15-intel, target: x86_64-apple-darwin }
+          - { platform: linux-x64, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { platform: windows-x64, runner: windows-2025, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test and build the native CLI
+        run: |
+          rustup show active-toolchain
+          cargo test --locked --offline --target "$TARGET"
+          cargo build --release --locked --offline --target "$TARGET"
+      - name: Package and test the extracted CLI
+        run: python tools/release/release.py cli "$TARGET"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-vsix
+          path: dist
+      - run: npm ci --prefix tools/release --ignore-scripts --no-audit --no-fund
+      - run: npm test --prefix editors/vscode
+      - name: Test the packaged extension in desktop VS Code
+        run: |
+          binary="target/release-smoke/$PLATFORM/rahul-tex"
+          case "$RUNNER_OS" in
+            Linux) xvfb-run -a node tools/release/editor.cjs "$binary" ;;
+            Windows) node tools/release/editor.cjs "$binary.exe" ;;
+            macOS) node tools/release/editor.cjs "$binary" ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.platform }}
+          path: dist/rahul-tex-${{ needs.prepare.outputs.version }}-${{ matrix.platform }}.*
+          if-no-files-found: error
+          overwrite: true
+
+  bundle:
+    name: Verify release downloads
+    needs: [prepare, cli]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - run: python3 tools/release/release.py bundle --tag "$RELEASE_TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  draft:
+    name: Attach downloads to draft release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [prepare, bundle]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: dist
+      - name: Create or resume the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: bash tools/release/draft.sh
