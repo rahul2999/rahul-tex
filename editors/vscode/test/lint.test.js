@@ -51,3 +51,14 @@ test('canonical included-file paths map back to the open workspace', () => {
   assert.equal(workspacePath({ root, canonicalRoot }, child), path.join(root, 'a.tex'));
   assert.equal(workspacePath({ root, canonicalRoot }, path.resolve('elsewhere', 'a.tex')), undefined);
 });
+
+test('loose files can report inherited version pins, workspace folders bound diagnostics', () => {
+  const parent = path.resolve('documents');
+  const root = path.join(parent, 'edition');
+  const state = { root, canonicalRoot: root };
+  const pin = path.join(parent, '.rahul-tex-version');
+  assert.equal(workspacePath(state, pin), pin);
+  assert.equal(workspacePath({ ...state, workspaceRoot: root }, pin), undefined);
+  assert.equal(workspacePath(state, path.join(parent, 'other', '.rahul-tex-version')), undefined);
+  assert.equal(workspacePath(state, path.join(parent, 'other.tex')), undefined);
+});

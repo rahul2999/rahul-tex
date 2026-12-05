@@ -551,9 +551,10 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     };
     objects.push(
         format!(
-            "<< /Title {} /Author {} /Producer (Rahul TeX) {credits} >>",
+            "<< /Title {} /Author {} /Producer {} {credits} >>",
             metadata(&a.title),
-            metadata(&a.author)
+            metadata(&a.author),
+            literal(env!("RAHUL_TEX_PDF_PRODUCER"))
         )
         .into_bytes(),
     );

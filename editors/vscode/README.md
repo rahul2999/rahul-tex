@@ -31,6 +31,8 @@ During a manual build or check, click **Building PDF** or **Checking TeX** in th
 
 Use **Show Problems** on a failed build to jump to the diagnostics. If VS Code cannot run the compiler, choose **Configure CLI** and set `rahulTex.executablePath` to the executable on the extension host. **Rahul TeX: Show Output** opens the local log with compiler errors and the paths of successful manual builds.
 
+If a project has a `.rahul-tex-version` file, builds and checks use the CLI's version check. On a mismatch, Problems shows the pin and both versions. Choose **Configure CLI** to select a matching executable. Saving a corrected pin rechecks open projects when checks on save or automatic preview builds are enabled.
+
 ## Linting
 
 After a 180 ms typing pause, the extension checks braces and environment pairs in the edited file. It skips comments, escaped characters, inline verbatim text and literal listing bodies. File-local checks are limited to 256 Ki UTF-16 code units and 50 warnings per document. Intentionally split constructs can be checked with the compiler alone.

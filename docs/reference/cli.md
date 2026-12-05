@@ -28,6 +28,22 @@ rahul-tex build --project-root . edition/main.rv
 rahul-tex check --json -- -draft.tex
 ```
 
+## Pin the compiler version
+
+To require a particular compiler for a document project, save its exact package version in a UTF-8 file named `.rahul-tex-version` and commit the file with the sources. Use the version number from `rahul-tex --version` on its own line. For example:
+
+```text title=".rahul-tex-version"
+0.1.0-dev
+```
+
+Both `build` and `check` start beside the main document and use the nearest pin in that directory or its parents. An explicit `--project-root` ends the search at that directory, inclusive. Without it, the search ends at the first Git repository boundary or filesystem root. A project without a pin uses the installed compiler.
+
+A mismatch exits with code 1, identifies the pin, and reports the required and installed versions. Use a matching CLI to rebuild. The previous PDF is preserved. A pin selects a package version. Multiple development commits can share that version.
+
+## Identify the compiler used for a PDF
+
+Open the PDF's document properties and look for **Producer**. It contains `Rahul TeX` and the package version. For a development version such as `0.1.0-dev` built from a Git checkout, it also contains the full compiler commit when Git can resolve it. The commit identifies the compiler checkout's HEAD at build time. Local uncommitted changes are outside that identifier. Compilation works offline.
+
 ## Machine-readable output
 
 For a successful `rahul-tex build --json hello.tex` with a single source file, the result has this shape.
@@ -46,4 +62,4 @@ A check returns `null` for `pdf`. A compilation failure returns `ok: false`, `pd
 | `1` | Compilation or file I/O failed. |
 | `2` | The invocation was invalid. Usage is printed on standard error. |
 
-Diagnostics have a category, message and file. A source location includes a one-based line and column. Categories are `input`, `source`, `layout` and `output`. [Document compatibility and diagnostic details](../compatibility.md#checking-documents-and-reading-diagnostics)
+Diagnostics have a category, message and file. A source location includes a one-based line and column. Categories are `input`, `version`, `source`, `layout` and `output`. [Document compatibility and diagnostic details](../compatibility.md#checking-documents-and-reading-diagnostics)

@@ -59,19 +59,31 @@ pub(crate) struct Input {
     expansion_budget: usize,
 }
 
+pub(crate) fn project_dirs(
+    path: &Path,
+    root: Option<&Path>,
+) -> std::io::Result<(PathBuf, PathBuf)> {
+    let source_dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .canonicalize()?;
+    let root = root.unwrap_or(&source_dir).canonicalize()?;
+    if !source_dir.starts_with(&root) || !root.is_dir() {
+        return Err(std::io::Error::other(
+            "project root must contain the main document",
+        ));
+    }
+    Ok((source_dir, root))
+}
+
 impl Input {
-    pub fn new(path: &Path, bytes: Vec<u8>, root: Option<&Path>) -> std::io::Result<Self> {
-        let source_dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-            .canonicalize()?;
-        let root = root.unwrap_or(&source_dir).canonicalize()?;
-        if !source_dir.starts_with(&root) || !root.is_dir() {
-            return Err(std::io::Error::other(
-                "project root must contain the main document",
-            ));
-        }
+    pub fn new(
+        path: &Path,
+        bytes: Vec<u8>,
+        source_dir: PathBuf,
+        root: PathBuf,
+    ) -> std::io::Result<Self> {
         let (text, needs_latin1) = match String::from_utf8(bytes) {
             Ok(text) => (text, false),
             Err(err) => (err.into_bytes().into_iter().map(char::from).collect(), true),

@@ -11,6 +11,7 @@ mod layout;
 mod parser;
 mod pdf;
 mod structure;
+mod version;
 mod widths;
 
 use diagnostic::Diagnostic;
@@ -63,8 +64,11 @@ fn compile(
             "expected a .tex or .rv source",
         ));
     }
+    let (source_dir, root) =
+        input::project_dirs(path, options.root).map_err(|e| Diagnostic::file("input", path, e))?;
+    version::check_project(&source_dir, options.root.map(|_| root.as_path()), inputs)?;
     let source = fs::read(path).map_err(|e| Diagnostic::file("input", path, e))?;
-    let mut input = input::Input::new(path, source, options.root)
+    let mut input = input::Input::new(path, source, source_dir, root)
         .map_err(|e| Diagnostic::file("input", path, e))?;
     let parsed = parser::parse(&mut input);
     if options.json {

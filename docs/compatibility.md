@@ -31,9 +31,9 @@ Reports, books and documents that load `lmodern` embed the Latin Modern faces us
 
 `rahul-tex check <source>` parses, resolves references and lays out the document without writing a PDF. `check` accepts the same `--project-root` as `build`. Use `--` before a source path that starts with a dash.
 
-Add `--json` to either command to print one JSON object on standard output. A successful result has `ok: true`, an empty `diagnostics` array, and a `pdf` path for a build or `null` for a check. The `inputs` array lists the physical source and bibliography files read during parsing, including on a partial parse. These paths let editors associate chapters with their main document. Compiler logs go to standard error.
+Add `--json` to either command to print one JSON object on standard output. A successful result has `ok: true`, an empty `diagnostics` array, and a `pdf` path for a build or `null` for a check. The `inputs` array lists the project version pin when present, along with the source and bibliography files read during parsing, including on a partial parse. These paths let editors associate chapters with their main document. Compiler logs go to standard error.
 
-A compilation error exits with code 1 and returns `ok: false`, `pdf: null` and a diagnostic with `file`, `message` and `category` (`input`, `source`, `layout` or `output`). Source locations include one-based `line` and `column`, counting Unicode scalar values. A successful command exits with code 0. Invalid CLI arguments print usage on standard error and exit with code 2.
+A compilation error exits with code 1 and returns `ok: false`, `pdf: null` and a diagnostic with `file`, `message` and `category` (`input`, `version`, `source`, `layout` or `output`). Source locations include one-based `line` and `column`, counting Unicode scalar values. A successful command exits with code 0. Invalid CLI arguments print usage on standard error and exit with code 2.
 
 ## Source files and graphics
 

@@ -32,6 +32,8 @@ To run from a checkout, use `cargo build --release --locked --offline`. The exec
 
 Point the CLI at the document containing `\documentclass`. A build replaces the sibling PDF only after successful compilation. A failed build preserves the last successful output. For automation, exit codes are `0` for success, `1` for compilation or I/O failure, and `2` for invalid invocation. [Diagnostic fields and project paths](docs/compatibility.md#checking-documents-and-reading-diagnostics)
 
+Use a `.rahul-tex-version` file to require an exact compiler version for a project. Every PDF records its compiler version in **Producer**, including the Git commit for development builds when available. [Version pins and PDF metadata](docs/reference/cli.md#pin-the-compiler-version)
+
 ## VS Code
 
 Install the extension from a VSIX in desktop VS Code, then open the folder containing your source. Run **Rahul TeX: Build and Preview** to show the PDF beside the editor. The extension highlights LaTeX, checks syntax as you type, and sends compiler diagnostics to Problems on save. Use **Rahul TeX: Select Main Document** when editing included chapters. The extension uses the CLI on the extension host’s PATH or the executable set in `rahulTex.executablePath`. [Build the VSIX, install it and configure the editor](editors/vscode/README.md)
