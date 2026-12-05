@@ -2,6 +2,8 @@
 
 Run `cargo test --locked --offline` for the implemented compiler subset. The tables below include planned first-release coverage.
 
+Run `python3 -m unittest discover -s benchmarks` to test benchmark output validation. The [benchmark guide](../benchmarks/README.md) includes the full multi-compiler run.
+
 ## First-release CLI
 
 | Scenario | Expected result |
