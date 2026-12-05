@@ -12,9 +12,22 @@ pub struct Font {
     pub glyphs: &'static [u8],
 }
 
+pub fn bibliography_width(s: &str) -> Option<i32> {
+    s.bytes().try_fold(0_i32, |sum, c| {
+        if c.is_ascii_whitespace() && c != b' ' {
+            return Some(sum);
+        }
+        if !(32..=126).contains(&c) {
+            return None;
+        }
+        sum.checked_add(i32::from(metrics::FONTS[0].widths[usize::from(c - 32)]))
+    })
+}
+
 impl Font {
     pub fn index(c: char) -> usize {
         let code = match c {
+            '\u{a0}' => 32,
             '’' => 146,
             '•' => 149,
             _ => c as usize,

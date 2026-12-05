@@ -7,20 +7,27 @@ Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It impleme
 | [Article](../tests/fixtures/documents/article.tex) | Title and author blocks, explicit dates, numbered and starred headings through subsubsection, nested numbered lists, forward and backward number references | Contents pages, running heads, page references, hyperlinks on internal references |
 | [Report](../tests/fixtures/documents/report.tex) | Chapters, section counters, page numbers, preamble inputs, nested body inputs and page breaks around included files | Selective builds with `\includeonly`, auxiliary files, per-chapter bibliography |
 | [Book](../tests/fixtures/documents/book.tex) | Chapter numbering, odd-page chapter openings and page numbers. The `openany` and `oneside` options permit consecutive chapter pages | Front and back matter, indexes, mirrored type areas, running heads |
-| [Research paper](../tests/fixtures/documents/paper.tex) | Inline math in dollar signs or `\(…\)`, display math in `\[…\]`, superscripts and subscripts, explicit bibliography entries and numeric citations | Matrices, general math symbol and font coverage |
-| [Equations and citations](../tests/fixtures/documents/research.tex) with a [.bib database](../tests/fixtures/documents/parts/sources.bib) | Aligned and numbered equation rows, forward equation references, nested fractions and square roots, citations and a generated numeric bibliography | Indexed roots, custom equation tags, programmable bibliography styles, BibLaTeX/Biber |
+| [Research paper](../tests/fixtures/documents/paper.tex) | Inline math in dollar signs or `\(…\)`, display math in `\[…\]`, superscripts and subscripts, explicit bibliography entries and numeric citations | General math symbol and font coverage |
+| [Equations and citations](../tests/fixtures/documents/research.tex) with a [.bib database](../tests/fixtures/documents/parts/sources.bib) | Aligned and numbered equation rows, forward equation references, nested fractions and square roots, citations and a generated numeric bibliography | Custom equation tags, BibLaTeX/Biber |
+| [Matrix and package example](../tests/fixtures/documents/matrix.tex) | Two matrix layouts, indexed roots, package dependencies and options, full-width table rules and a [custom bibliography style](../tests/fixtures/documents/parts/field-order.bst) that sorts by title and labels citations by year | General arrays, partial-width table rules, arbitrary TeX output from bibliography styles |
 | [CV](../tests/fixtures/documents/cv.tex) | Styled text, unnumbered headings, bullet lists and clickable external links. Separate CLI tests cover minipages and the bundled fonts and icons | Custom CV classes, arbitrary installed fonts, general Unicode shaping |
 | [Letter](../tests/fixtures/documents/letter.tex) | Sender and recipient addresses, explicit date, salutation, body, closing and signature. Each letter starts a new page | Mailing labels, enclosure and copy lists, custom letterhead |
 | [Slides](../tests/fixtures/documents/slides.tex) | Basic Beamer title pages and titled frames in 4:3 or 16:9 format. A frame that exceeds one page produces a build error | Themes, overlays, navigation bars, notes and automatic frame splitting |
 | [Data sheet](../tests/fixtures/documents/data.tex) | Block `tabular` with left, centered and right-aligned columns, inline cell styles and horizontal rules, including inside `center` | Paragraph-width columns, multirow or multicolumn cells, floating tables, multipage tables |
-| [Local template](../tests/fixtures/documents/template.tex) | A project-local `.sty` file can declare its package and format, load supported dependencies and define macros. Repeated loads run once | Custom document classes, option processing and general-purpose package execution |
+| [Local template](../tests/fixtures/documents/template.tex) | A project-local `.sty` file can declare its package and format, load supported dependencies and define macros. Repeated loads run once | Custom document classes, arbitrary TeX primitives and general-purpose package execution |
 | [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or a single width or height. Repeated uses share the pixel data in the PDF | JPEG, SVG, PDF inclusion, floating figures, captions, cropping, rotation and color-profile handling |
 
 ## Source files and graphics
 
 Use braced literal paths relative to the main document's directory. `\input{parts/settings}` reads `parts/settings.tex`. An explicit `.rv` extension also works. `\input` inserts the source at the point of use. `\include` starts and ends the included text at a page boundary. Errors in included source identify its file, line and column. Duplicate labels, unresolved references and missing files fail the build and preserve the previous PDF.
 
-Load a project-local style with `\usepackage{field-notes}` and place `field-notes.sty` next to the main document. Give each local package its own declaration without options. Local styles share the supported preamble syntax with the main source.
+### Loading packages
+
+Use `\usepackage{field-notes}` for `field-notes.sty` next to the main file, or `\usepackage{parts/survey-math}` for a file in a subdirectory. Comma-separated names load from left to right. Dependencies declared with `\RequirePackage` run before the calling file resumes. A repeated request can reuse the choices made on the first load. Conflicting options produce a diagnostic.
+
+Local packages can use `\newcommand`, `\renewcommand` and `\providecommand`, including private command names containing `@`. Use `\DeclareOption` and `\ExecuteOptions` for named options and defaults. `\ProcessOptions` uses declaration order and `\ProcessOptions*` uses request order. A wildcard handler can forward `\CurrentOption` with `\PassOptionsToPackage`. `\RequirePackageWithOptions` forwards the current package's requested options. [Example package](../tests/fixtures/documents/parts/survey-names.sty)
+
+A package must use commands the standalone compiler implements. Unknown packages identify the missing file, and unsupported commands in a supplied package identify the source line. Native `booktabs` support includes `\toprule`, `\midrule`, `\bottomrule` and `\addlinespace` with optional lengths in block `tabular` environments.
 
 Input files must resolve inside the project directory. Per build, the compiler permits up to 4 MiB of included text, 4,095 file inclusions and 64 active source files including the main document. Nest chapters with `\input` inside `\include`.
 
@@ -37,19 +44,23 @@ Load `amsmath` to use `align`, `align*` or a nested `aligned` environment. Put `
 \end{align}
 ```
 
-Fractions (`\frac`, `\dfrac` and `\tfrac`) and square roots (`\sqrt`) can nest in inline or display math. A base can carry both a superscript and a subscript.
+Fractions (`\frac`, `\dfrac` and `\tfrac`) and square roots (`\sqrt`) can nest in inline or display math. A root index can be a number or an expression, as in `\sqrt[n+1]{x}`. A base can carry both a superscript and a subscript.
+
+Use `matrix` for a plain grid, `smallmatrix` for compact inline cells, `pmatrix` for parentheses, `bmatrix` or `Bmatrix` for brackets or braces, and `vmatrix` or `Vmatrix` for single or double bars. Separate columns with `&` and rows with `\\`. Cells accept nested matrices, roots, fractions and scripts.
 
 Place `\bibliography{parts/sources}` where the reference list belongs. It reads `parts/sources.bib` relative to the main source. Separate multiple databases with commas. Use `\cite{zhou,avery}` for a numeric citation, `\cite[p. 4]{avery}` for a note, or `\nocite{*}` to list every entry. The default `\bibliographystyle{plain}` sorts by author or editor, year and title. Choose `unsrt` for citation order. One CLI invocation resolves the numbers and builds the bibliography.
 
-The native formatter handles common entries including `@book`, `@article` and `@inproceedings`. Field values can use nested braces, quoted strings, numbers, month abbreviations and `@string` concatenation with `#`. Custom `.bst` programs, `crossref` inheritance and general TeX commands in fields are outside this subset. An undefined citation or malformed database fails the build and preserves the previous PDF.
+The native formatter handles common entries including `@book`, `@article` and `@inproceedings`. Field values can use nested braces, quoted strings, numbers, month abbreviations and `@string` concatenation with `#`. Select a project-local style with `\bibliographystyle{parts/field-order}`. The [example style](../tests/fixtures/documents/parts/field-order.bst) reads fields, sets `sort.key$` and writes a `thebibliography` with custom `\bibitem[label]{key}` labels. The reader accepts `ENTRY`, `INTEGERS`, `STRINGS`, `MACRO`, `FUNCTION`, `READ`, `EXECUTE`, `ITERATE`, `REVERSE` and `SORT`. Styles can use conditionals, loops, type dispatch, string operations, ASCII name formatting and per-entry variables. The compiler typesets the generated entries in memory.
+
+The style interpreter limits nesting, instructions and string processing per build. A style must emit supported LaTeX inside one `thebibliography` environment. Plain-text labels work. TeX accents in name and width calculations, database preambles, `crossref` inheritance, BibLaTeX and Biber remain gaps. An undefined citation or malformed database fails the build and preserves the previous PDF.
 
 ## How to interpret the comparisons
 
-The [document checks](../benchmarks/documents.py) build the same eleven sources with Rahul TeX, pdfLaTeX and Tectonic. They check the expected body text in page order, reference and citation values, equation alignment and fraction placement, page count, slide dimensions, the CV's external link, and the raster image and transparency mask. Rust integration tests also compile every source as both file types and compare the resulting PDFs byte for byte. Margins, fonts, whitespace and class styling can differ across engines.
+The [document checks](../benchmarks/documents.py) build the same twelve sources with Rahul TeX, pdfLaTeX and Tectonic. They check the expected body text in page order, reference and citation values, equation alignment, fraction placement, matrix geometry and root-index positions, page count, slide dimensions, the CV's external link, and the raster image and transparency mask. Rust integration tests also compile every source as both file types and compare the resulting PDFs byte for byte. Margins, fonts, whitespace and class styling can differ across engines.
 
 The broader compatibility targets have different foundations. pdfLaTeX runs the LaTeX format on pdfTeX with the classes, fonts and packages installed in a TeX distribution. Tectonic uses a XeTeX-derived engine, a versioned resource bundle, native Unicode/OpenType support and automatic TeX and BibTeX reruns. A package can implement its own language using TeX macros and primitives. Full package compatibility requires those execution semantics as well as the commands visible in a document.
 
-Important unimplemented areas include general macro expansion and conditionals, loading custom document classes and executing arbitrary style files, multilingual shaping, advanced mathematics, float placement and programmable bibliography styles. The CLI runs with shell escape disabled. The [benchmark guide](../benchmarks/README.md) describes the measured workloads and reference tool versions.
+Important unimplemented areas include general macro expansion and conditionals, loading custom document classes and executing arbitrary style files, multilingual shaping, advanced mathematics, float placement and full BibTeX style semantics. The CLI runs with shell escape disabled. The [benchmark guide](../benchmarks/README.md) describes the measured workloads and reference tool versions.
 
 ## Additional reference checks
 

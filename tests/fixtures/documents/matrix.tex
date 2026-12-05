@@ -1,0 +1,25 @@
+\PassOptionsToPackage{coastal}{parts/survey-names}
+\documentclass[11pt]{article}
+\usepackage{lmodern,parts/survey-math,parts/survey-names,booktabs}
+\pagestyle{empty}
+\begin{document}
+\section*{\surveytitle}
+The response matrix combines two station readings.
+\[
+  M = \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+  \qquad
+  N = \begin{bmatrix} \response{x} & y \\ z & \sqrt[n+1]{w} \end{bmatrix}
+\]
+\begin{tabular}{lr}
+\toprule
+Station & Depth \\
+\midrule
+North & 12 \\
+South & 16 \\
+\bottomrule
+\end{tabular}
+
+The calibration follows \cite{avery,zhou}.
+\bibliographystyle{parts/field-order}
+\bibliography{parts/sources}
+\end{document}

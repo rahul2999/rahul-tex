@@ -83,7 +83,7 @@ impl Glyph {
             return (b.ascent, b.descent);
         }
         let (above, below) = match (self.c, crate::fonts::latin_modern(self.style)) {
-            ('\t' | ' ', _) => (0, 0),
+            ('\t' | ' ' | '\u{a0}', _) => (0, 0),
             (c, _) if icon(c) => (750, 100),
             ('≥', _) => (650, 0),
             (c, Some(font)) => {
@@ -112,7 +112,7 @@ impl Glyph {
             ('•', None) => 350,
             ('’', None) => 333,
             (c, None) => {
-                let i = c as usize - 32;
+                let i = crate::fonts::Font::index(c);
                 match self.style.face {
                     Face::Roman => widths::ROMAN[i],
                     Face::Bold => widths::BOLD[i],
@@ -129,7 +129,12 @@ impl Glyph {
 
 pub enum TableRow {
     Cells(Vec<Vec<Glyph>>),
-    Rule,
+    Rule {
+        before: f64,
+        thickness: f64,
+        after: f64,
+    },
+    Gap(f64),
 }
 
 pub enum Block {
@@ -152,6 +157,12 @@ pub enum Block {
 }
 #[derive(Clone)]
 pub enum Mark {
+    Delimiter {
+        ch: char,
+        scale_x: f64,
+        scale_y: f64,
+        width: f64,
+    },
     Radical {
         size: f64,
         width: f64,
@@ -434,15 +445,20 @@ fn table(
     let mut rows = Vec::new();
     for row in contents {
         match row {
-            TableRow::Rule => rows.push(Row::Ink {
-                height: 0.4,
+            TableRow::Gap(n) => rows.push(Row::Gap(*n)),
+            TableRow::Rule {
+                before,
+                thickness,
+                after,
+            } => rows.push(Row::Ink {
+                height: before + thickness + after,
                 baseline: None,
                 marks: vec![Positioned {
                     x,
-                    y: 0.2,
+                    y: before + thickness / 2.,
                     mark: Mark::Rule {
                         width: natural,
-                        thickness: 0.4,
+                        thickness: *thickness,
                     },
                 }],
             }),
@@ -547,6 +563,25 @@ fn rows_for(
                     return Err("expected \\item at start of list");
                 }
                 rows.push(Row::Gap(a.list_gap + a.partopsep));
+                let style = Style {
+                    size: a.font_size("\\normalsize"),
+                    latin_modern: a.latin_modern,
+                    face: Face::Roman,
+                    link: None,
+                };
+                let label_indent = contents
+                    .iter()
+                    .filter_map(|b| match b {
+                        Block::Item(Some(label)) => Some(
+                            label
+                                .chars()
+                                .map(|c| Glyph::new(c, style).width())
+                                .sum::<f64>()
+                                + style.size * 0.5,
+                        ),
+                        _ => None,
+                    })
+                    .fold(style.size * 2.5, f64::max);
                 for (idx, item) in contents
                     .chunk_by(|_, next| !matches!(next, Block::Item(_)))
                     .enumerate()
@@ -558,14 +593,8 @@ fn rows_for(
                     if idx > 0 {
                         rows.push(Row::Gap(a.item_gap));
                     }
-                    let style = Style {
-                        size: a.font_size("\\normalsize"),
-                        latin_modern: a.latin_modern,
-                        face: Face::Roman,
-                        link: None,
-                    };
                     let indent = if label.is_some() {
-                        style.size * 2.5
+                        label_indent
                     } else {
                         a.list_indent
                     };
@@ -635,6 +664,11 @@ fn rows_for(
             }
             Block::Table(columns, contents) => {
                 rows.push(table(columns, contents, a, x, width)?);
+                if matches!(contents.last(), Some(TableRow::Rule { .. }))
+                    && matches!(blocks.get(i + 1), Some(Block::Text(_)))
+                {
+                    rows.push(Row::Gap(0.5 * a.font_size(r"\normalsize")));
+                }
             }
             Block::LetterIndent(contents) => {
                 rows.extend(rows_for(
@@ -655,6 +689,7 @@ fn rows_for(
                             .map(|m| {
                                 m.x + match m.mark {
                                     Mark::Text { width, .. }
+                                    | Mark::Delimiter { width, .. }
                                     | Mark::Radical { width, .. }
                                     | Mark::Image { width, .. }
                                     | Mark::Rule { width, .. } => width,

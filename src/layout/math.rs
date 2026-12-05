@@ -67,7 +67,7 @@ impl MathBox {
         result
     }
 
-    pub fn radical(body: Self, style: Style) -> Self {
+    pub fn radical(body: Self, index: Option<Self>, style: Style) -> Self {
         let thickness = 0.045 * style.size;
         let top = -body.ascent - 0.13 * style.size;
         let size = ((body.descent - top) / 0.92).max(style.size);
@@ -98,6 +98,52 @@ impl MathBox {
             ],
         };
         result.place(body, hook_width, 0.);
+        let Some(index) = index else { return result };
+        let overlap = (0.18 * size).min(index.width);
+        let offset = index.width - overlap;
+        let y = top + 0.42 * size - index.descent;
+        let mut indexed = Self::default();
+        indexed.place(index, 0., y);
+        indexed.place(result, offset, 0.);
+        indexed
+    }
+
+    pub fn fenced(self, left: &str, right: &str, em: f64) -> Self {
+        let height = (self.ascent + self.descent + 0.2 * em).max(em);
+        let scale_y = height / 0.86;
+        let scale_x = (0.85 * em + 0.08 * height).min(1.8 * em);
+        let advance = if left == "{" {
+            0.5
+        } else if left.starts_with('|') {
+            0.2
+        } else {
+            0.35
+        };
+        let side = advance * scale_x * left.len() as f64;
+        let gap = 0.12 * em;
+        let top = -0.25 * em - height / 2.;
+        let mut result = Self {
+            ascent: -top,
+            descent: height + top,
+            ..Self::default()
+        };
+        let right_x = side + self.width + 2. * gap;
+        result.place(self, side + gap, 0.);
+        for (symbols, x) in [(left, 0.), (right, right_x)] {
+            for (i, ch) in symbols.chars().enumerate() {
+                result.marks.push(Positioned {
+                    x: x + i as f64 * advance * scale_x,
+                    y: top + 0.68 * scale_y,
+                    mark: Mark::Delimiter {
+                        ch,
+                        scale_x,
+                        scale_y,
+                        width: advance * scale_x,
+                    },
+                });
+            }
+        }
+        result.width = right_x + side;
         result
     }
 
@@ -134,7 +180,7 @@ pub(crate) struct Alignment {
 }
 
 impl Alignment {
-    pub fn new(rows: Vec<EquationRow>, style: Style) -> Self {
+    pub fn new(rows: Vec<EquationRow>, style: Style, matrix: bool) -> Self {
         let em = style.size;
         let mut widths = Vec::<f64>::new();
         for row in &rows {
@@ -143,23 +189,31 @@ impl Alignment {
                 *width = width.max(cell.width);
             }
         }
-        let width = widths.iter().sum::<f64>() + ((widths.len().saturating_sub(1)) / 2) as f64 * em;
+        let gaps = widths.len().saturating_sub(1);
+        let width = widths.iter().sum::<f64>() + if matrix { gaps } else { gaps / 2 } as f64 * em;
         let mut lines = Vec::new();
         let mut tag_space = 0_f64;
         for row in rows {
             let mut line = MathBox::default();
             let mut left = 0.;
             for (i, cell) in row.cells.into_iter().enumerate() {
-                if i > 0 && i % 2 == 0 {
+                if i > 0 && (matrix || i % 2 == 0) {
                     left += em;
                 }
-                let offset = if i % 2 == 0 {
+                let offset = if matrix {
+                    (widths[i] - cell.width) / 2.
+                } else if i % 2 == 0 {
                     widths[i] - cell.width
                 } else {
                     0.
                 };
                 line.place(cell, left + offset, 0.);
                 left += widths[i];
+            }
+            if matrix {
+                line.width = width;
+                line.ascent = line.ascent.max(0.7 * em);
+                line.descent = line.descent.max(0.2 * em);
             }
             let tag = row.number.map(|n| {
                 let glyphs: Vec<_> = format!("({n})")

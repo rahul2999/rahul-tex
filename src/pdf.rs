@@ -17,6 +17,7 @@ fn literal(s: &str) -> String {
             }
             '’' => escaped.push_str("\\222"),
             '•' => escaped.push_str("\\225"),
+            '\u{a0}' => escaped.push(' '),
             '±' => escaped.push_str("\\261"),
             '≥' => escaped.push_str("\\263"),
             _ => escaped.push(c),
@@ -49,6 +50,19 @@ fn content(page: &Page, a: &Article) -> String {
     for m in page {
         let (x, y) = (m.x, m.y);
         match &m.mark {
+            Mark::Delimiter {
+                ch,
+                scale_x,
+                scale_y,
+                ..
+            } => {
+                writeln!(
+                    stream,
+                    "BT /F1 1 Tf {scale_x:.3} 0 0 {scale_y:.3} {x:.3} {y:.3} Tm {} Tj ET",
+                    literal(&ch.to_string())
+                )
+                .unwrap();
+            }
             Mark::Radical { size, .. } => {
                 writeln!(
                     stream,
@@ -191,6 +205,9 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     let mut uses_icons = false;
     let mut uses_radical = false;
     for mark in pages.iter().flatten() {
+        if matches!(mark.mark, Mark::Delimiter { .. }) {
+            standard[0] = true;
+        }
         if matches!(mark.mark, Mark::Radical { .. }) {
             uses_radical = true;
         }

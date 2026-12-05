@@ -66,15 +66,15 @@ impl Structure {
         self.references.push((key, at));
     }
 
-    pub fn bibliography_item(&mut self, key: String, number: usize, at: usize) -> Result<()> {
-        if self
-            .citations
-            .insert(key.clone(), number.to_string())
-            .is_some()
-        {
+    pub fn bibliography_item(&mut self, key: String, number: String, at: usize) -> Result<()> {
+        if self.citations.insert(key.clone(), number).is_some() {
             return Err(Error::new(at, format!("duplicate bibliography key {key}")));
         }
         Ok(())
+    }
+
+    pub fn citation_labels(&self) -> HashMap<String, String> {
+        self.citations.clone()
     }
 
     pub fn resolve(self, blocks: &mut [Block], mut entries: Option<Vec<Block>>) -> Result<()> {
