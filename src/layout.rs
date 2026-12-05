@@ -1,4 +1,5 @@
 use crate::{article::Article, widths};
+mod breaks;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Face {
@@ -38,6 +39,7 @@ pub struct Glyph {
     pub c: char,
     pub style: Style,
     pub raised: bool,
+    in_math: bool,
 }
 pub fn icon(c: char) -> bool {
     crate::icons::lookup(c).is_some()
@@ -48,6 +50,7 @@ impl Glyph {
             c,
             style,
             raised: false,
+            in_math: false,
         }
     }
     pub fn math(c: char, mut style: Style) -> Self {
@@ -58,7 +61,10 @@ impl Glyph {
         } else {
             Face::Roman
         };
-        Self::new(c, style)
+        Self {
+            in_math: true,
+            ..Self::new(c, style)
+        }
     }
     fn size(self) -> f64 {
         self.style.size * if self.raised { 0.7 } else { 1. }
@@ -237,6 +243,34 @@ fn wrap(
     if width < 12. {
         return Err("text area is too narrow");
     }
+    let Some(start) = glyphs.iter().position(|g| g.c != ' ') else {
+        return Ok(());
+    };
+    let glyphs = &glyphs[start..];
+    if glyphs.iter().map(|g| g.width()).sum::<f64>() <= width {
+        rows.push(line(glyphs, x, width, display, false));
+        return Ok(());
+    }
+    if display {
+        return Err("display equation is too wide for a page");
+    }
+    if let Some(lines) = breaks::paragraph(glyphs, width) {
+        for part in lines {
+            let content = &glyphs[part.start..part.end];
+            let mut with_hyphen;
+            let content = if part.insert_hyphen {
+                with_hyphen = content.to_vec();
+                with_hyphen.push(Glyph::new('-', glyphs[part.end - 1].style));
+                &with_hyphen
+            } else {
+                content
+            };
+            rows.push(line(content, x, width, false, part.end < glyphs.len()));
+        }
+        return Ok(());
+    }
+    // Emergency wrapping preserves every glyph when an indivisible token is
+    // wider than the measure and no sequence of normal breaks can fit.
     let mut rest = glyphs;
     while let Some(start) = rest.iter().position(|g| g.c != ' ') {
         rest = &rest[start..];
@@ -247,15 +281,10 @@ fn wrap(
         for (idx, g) in rest.iter().enumerate() {
             if g.c == ' ' {
                 last_space = Some(idx);
-                if !display {
-                    shrink += g.width() / 3.;
-                }
+                shrink += g.width() / 3.;
             }
             measured += g.width();
             if measured - shrink > width {
-                if display {
-                    return Err("display equation is too wide for a page");
-                }
                 n = last_space.unwrap_or(idx);
                 if n == 0 {
                     return Err("glyph is too wide for the text area");

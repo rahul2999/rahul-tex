@@ -465,3 +465,48 @@ Above\par\begin{minipage}[t]{.5\textwidth}\vspace{6pt}West\end{minipage}
     assert!(left < right);
     assert!((west - east - 3. * 72. / 72.27).abs() < 0.002);
 }
+
+#[test]
+fn paragraph_breaks_balance_spacing_and_insert_discretionary_hyphens() {
+    let project = Project::new();
+    for (ext, width, sentence, expected) in [
+        (
+            "tex",
+            213.,
+            "Place the telescope on the wooden stand and record the stars before dawn.",
+            [
+                "Place the telescope on the wooden stand and record",
+                "the stars before dawn.",
+            ],
+        ),
+        (
+            "rv",
+            218.,
+            "The cartographer measured the coastline near the southern peninsula.",
+            [
+                "The cartographer measured the coastline near the south-",
+                "ern peninsula.",
+            ],
+        ),
+    ] {
+        // Letter paper is 612 PDF points wide; preserve the specified text width.
+        let right_inches = (612. - 72. - width) / 72.;
+        let source = format!(
+            r"\documentclass[10pt]{{article}}
+\usepackage[left=1in,right={right_inches}in]{{geometry}}
+\begin{{document}}{sentence}\end{{document}}"
+        );
+        let result = project.build(&format!("field.{ext}"), &source);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let pdf = fs::read_to_string(project.0.join("field.pdf")).unwrap();
+        let lines: Vec<_> = pdf
+            .lines()
+            .filter_map(|line| line.split_once(" Tm (")?.1.strip_suffix(") Tj ET"))
+            .collect();
+        assert_eq!(lines, expected);
+    }
+}

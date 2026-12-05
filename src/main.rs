@@ -1,5 +1,6 @@
 mod article;
 mod fonts;
+mod hyphenation;
 mod icons;
 mod input;
 mod layout;
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "Usage: rahul-tex build <document.tex|document.rv>\nWrites a PDF beside the source file.\nUse --licenses for bundled font and icon notices.";
+    "Usage: rahul-tex build <document.tex|document.rv>\nWrites a PDF beside the source file.\nUse --licenses for bundled asset notices.";
 
 fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // A sibling temporary file keeps the final rename on the same filesystem.
@@ -74,11 +75,12 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [arg] if arg == "--help" || arg == "-h" => println!("{USAGE}"),
         [arg] if arg == "--licenses" => print!(
-            "{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\nUS English hyphenation patterns:\n{}",
             include_str!("../assets/latin-modern/NOTICE.md"),
             include_str!("../assets/latin-modern/GUST-FONT-LICENSE.TXT"),
             include_str!("../assets/icons/NOTICE.md"),
-            include_str!("../assets/icons/LICENSE.txt")
+            include_str!("../assets/icons/LICENSE.txt"),
+            hyphenation::notice()
         ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),
         [cmd, path] if cmd == "build" => match build(Path::new(path)) {
