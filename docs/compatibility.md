@@ -6,17 +6,18 @@ Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It impleme
 | --- | --- | --- |
 | [Article](../tests/fixtures/documents/article.tex) | Title and author blocks, explicit dates, numbered and starred headings through subsubsection, nested numbered lists, forward and backward number references | Contents pages, running heads, page references, hyperlinks on internal references |
 | [Report](../tests/fixtures/documents/report.tex) | Chapters, section counters, page numbers, preamble inputs, nested body inputs and page breaks around included files | Selective builds with `\includeonly`, auxiliary files, per-chapter bibliography |
-| [Book](../tests/fixtures/documents/book.tex) | Chapter numbering, odd-page chapter openings and page numbers. The `openany` and `oneside` options permit consecutive chapter pages | Front and back matter, indexes, mirrored type areas, running heads |
+| [Book](../tests/fixtures/documents/book.tex) | Chapter numbering, odd-page chapter openings and page numbers. The `openany` and `oneside` options permit consecutive chapter pages | Front and back matter, indexes, custom page styles and running heads |
 | [Research paper](../tests/fixtures/documents/paper.tex) | Inline math in dollar signs or `\(…\)`, display math in `\[…\]`, superscripts and subscripts, explicit bibliography entries and numeric citations | General math symbol and font coverage |
 | [Equations and citations](../tests/fixtures/documents/research.tex) with a [.bib database](../tests/fixtures/documents/parts/sources.bib) | Aligned and numbered equation rows, forward equation references, nested fractions and square roots, citations and a generated numeric bibliography | Custom equation tags, BibLaTeX/Biber |
 | [Matrix and package example](../tests/fixtures/documents/matrix.tex) | Two matrix layouts, indexed roots, package dependencies and options, full-width table rules and a [custom bibliography style](../tests/fixtures/documents/parts/field-order.bst) that sorts by title and labels citations by year | General arrays, arbitrary TeX output from bibliography styles |
-| [Package example](../tests/fixtures/documents/packages.tex) | Landscape A5, colored text and a clickable URL, trimmed column rules, a named math operator, text in display math and a PNG scaled to fit two bounds | Mid-document geometry changes, internal link targets, rotated graphics and mathematical limits on starred operator declarations |
+| [Package example](../tests/fixtures/documents/packages.tex) | Landscape A5, colored text and a clickable URL, trimmed column rules, a named math operator, text in display math and a PNG scaled to fit two bounds | Internal link targets and mathematical limits on starred operator declarations |
 | [CV](../tests/fixtures/documents/cv.tex) | Styled text, unnumbered headings, bullet lists and clickable external links. Separate CLI tests cover minipages and the bundled fonts and icons | Custom CV classes, arbitrary installed fonts, general Unicode shaping |
 | [Letter](../tests/fixtures/documents/letter.tex) | Sender and recipient addresses, explicit date, salutation, body, closing and signature. Each letter starts a new page | Mailing labels, enclosure and copy lists, custom letterhead |
 | [Slides](../tests/fixtures/documents/slides.tex) | Basic Beamer title pages and titled frames in 4:3 or 16:9 format. A frame that exceeds one page produces a build error | Themes, overlays, navigation bars, notes and automatic frame splitting |
 | [Data sheet](../tests/fixtures/documents/data.tex) | Block `tabular` with left, centered and right-aligned columns, inline cell styles and horizontal rules, including inside `center` | Paragraph-width columns, multirow or multicolumn cells, floating tables, multipage tables |
 | [Local template](../tests/fixtures/documents/template.tex) | A project-local `.sty` file can declare its package and format, load supported dependencies and define macros. Repeated loads run once | Custom document classes, arbitrary TeX primitives and general-purpose package execution |
-| [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | JPEG, SVG, PDF inclusion, floating figures, captions, cropping, rotation and color-profile handling |
+| [Signal plates](../tests/fixtures/documents/plates.tex) | Four pages with different margins, named layout reuse, rotations in both directions, ordered scaling, centered images and continuous page numbers | Rotated text or tables, layout changes within a minipage, custom paper sizes mid-document |
+| [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | JPEG, SVG, PDF inclusion, floating figures, captions, cropping and color-profile handling |
 
 ## Source files and graphics
 
@@ -44,6 +45,18 @@ Input files must resolve inside the project directory. Per build, the compiler p
 
 For an image, load `graphicx` and put `\includegraphics[width=0.5\linewidth]{parts/signal.png}` in its own paragraph. A static PNG can use grayscale, RGB, a palette or an alpha channel. Samples are normalized to eight bits per component. Each file and its decoded pixels must fit within 32 MiB each, with 64 MiB of decoded images per build. Widths, heights and path resolution also work inside centered blocks. A document can ship its PNGs alongside its sources.
 
+### Changing the layout between pages
+
+At document level, `\newgeometry{left=36mm,right=12mm,top=25mm,bottom=22mm}` finishes the current page and applies the margins to the next one. Each call starts with the package's default body size of 70% of the paper width and height. Supply all four margins to set the entire text area explicitly. Paper size and orientation come from the preamble. A `twoside` document using `geometry` mirrors the horizontal margins on even pages.
+
+Use `\savegeometry{plate}` to remember the current layout without interrupting the page. `\loadgeometry{plate}` and `\restoregeometry` start the next page with the saved and preamble layouts respectively. Consecutive switches before any content use the last selected layout.
+
+### Rotating PNG images
+
+The order of `graphicx` options matters. In `\includegraphics[width=90pt,angle=90]{signal}` the unrotated image gets the specified width. In `\includegraphics[angle=90,width=90pt]{signal}` the width applies to the rotated box. Positive angles turn counterclockwise. Use `totalheight` to size the entire box when rotation puts part or all of the image below the text baseline.
+
+`\rotatebox[origin=c]{-30}{\includegraphics{signal}}` turns a single PNG 30 degrees clockwise about its center. The default pivot is the left end of the baseline. `origin` accepts center, edge and corner positions, including `lt` (top left), `rb` (bottom right) and `lB` (left baseline). Each placement reuses the original PNG and its transparency mask. [Example source](../tests/fixtures/documents/plates.tex)
+
 ## Equations and citations
 
 Load `amsmath` to use `align`, `align*` or a nested `aligned` environment. Put `&` before each alignment point and `\\` between rows. Each numbered row can have a `\label`. Cite its number in parentheses with `\eqref`, including before the equation appears. Use `\notag` or `\nonumber` to skip a row number. For a single display, use `equation` or `equation*`.
@@ -67,7 +80,7 @@ The style interpreter limits nesting, instructions and string processing per bui
 
 ## How to interpret the comparisons
 
-The [document checks](../benchmarks/documents.py) build the same thirteen sources with Rahul TeX, pdfLaTeX and Tectonic. They check the expected body text in page order, reference and citation values, equation alignment, fraction placement, matrix geometry and root-index positions, page count, slide dimensions, the CV's external link, the raster image and transparency mask, and the package example's paper size, title, URL target, text colors and scaled image size. Rust integration tests also compile every source as both file types and compare the resulting PDFs byte for byte. Margins, fonts, whitespace and class styling can differ across engines.
+The [document checks](../benchmarks/documents.py) build the same fourteen sources with Rahul TeX, pdfLaTeX and Tectonic. They check the expected body text in page order, reference and citation values, equation alignment, fraction placement, matrix geometry and root-index positions, page count, slide dimensions, the CV's external link, the raster image and transparency mask, and the package example's paper size, title, URL target, text colors and scaled image size. For the signal plates they also measure the page margins, footer positions and colored panels in the rendered rotations. Rust integration tests also compile every source as both file types and compare the resulting PDFs byte for byte. Margins, fonts, whitespace and class styling can differ across engines.
 
 The broader compatibility targets have different foundations. pdfLaTeX runs the LaTeX format on pdfTeX with the classes, fonts and packages installed in a TeX distribution. Tectonic uses a XeTeX-derived engine, a versioned resource bundle, native Unicode/OpenType support and automatic TeX and BibTeX reruns. A package can implement its own language using TeX macros and primitives. Full package compatibility requires those execution semantics as well as the commands visible in a document.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added mid-document margin changes, saved page layouts and restoration through `geometry`. PNG graphics can now rotate by a specified angle, scale before or after rotation and use a chosen rotation origin.
+
 - Added native support for scoped colors and mixes, literal and clickable URLs, preamble page geometry, PNG search paths and proportional scaling, trimmed `booktabs` column rules, and named math operators and text in equations.
 
 - Added matrices, indexed roots, local BibTeX style execution, package option and dependency handling, and full-width `booktabs` rules.

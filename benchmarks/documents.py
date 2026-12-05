@@ -1,5 +1,6 @@
 """Check document semantics across compilers using original, shared TeX sources."""
 import argparse
+import math
 from pathlib import Path
 import re
 import shutil
@@ -24,6 +25,8 @@ PAGES = {
     "matrix": [["Coastal methods", "The response matrix", "Station", "Depth", "North", "12", "South", "16", "calibration follows [R2020, R2022].",
                 "References", "[R2022]", "Reading the tide", "(2022). Harbor Press.",
                 "[R2020]", "Station calibration.", "Coastal Methods (2020)."]],
+    "plates": [["Station plan", "starting point."], ["Quarter turn", "ninety degrees."],
+               ["Oblique view", "back in effect."], ["Side entrance", "upper right."]],
     "packages": [["North pier survey", "Two gauges recorded", "Station", "High", "Low", "Samples",
                   "North", "8", "2", "12", "South", "7", "3", "10", "full rank.",
                   "rank(M) = dim(V)", "for both stations", "Signal key", "Archive:",
@@ -132,6 +135,69 @@ def verify_package_output(work, pdf):
             raise ValueError(f"incorrect text color for {label!r}")
 
 
+def verify_plates(work, pdf):
+    xml = ElementTree.fromstring(run(["pdftotext", "-bbox", pdf, "-"], work))
+    mm = 72 / 25.4
+    pt = 72 / 72.27
+    headings = []
+    footers = []
+    for page, (title, left, right, width, height, angle) in enumerate([
+        ("Station", 18, 18, 90, 60, 0), ("Quarter", 36, 12, 90, 60, 90),
+        ("Oblique", 18, 18, 90, 60, -30), ("Side", 36, 12, 67.5, 45, -90),
+    ], 1):
+        node = xml.findall(".//{*}page")[page - 1]
+        if abs(float(node.get("width")) - 148 * mm) > 0.1 or abs(float(node.get("height")) - 210 * mm) > 0.1:
+            raise ValueError(f"page {page}: changed physical paper size")
+        word = next(w for w in node.iterfind(".//{*}word") if w.text == title)
+        if abs(float(word.get("xMin")) - left * mm) > 0.15:
+            raise ValueError(f"page {page}: incorrect left margin")
+        headings.append(float(word.get("yMin")))
+        footer = next(w for w in node.iterfind(".//{*}word") if w.text == str(page))
+        footer_x = (float(footer.get("xMin")) + float(footer.get("xMax"))) / 2
+        if abs(footer_x - (148 + left - right) * mm / 2) > 0.15:
+            raise ValueError(f"page {page}: footer is outside the text area center")
+        footers.append(float(footer.get("yMin")))
+
+        # Measure the colored ink and sample three panels of the asymmetric PNG.
+        # This checks orientation, scale and transparency after PDF rendering.
+        ppm = subprocess.check_output(["pdftoppm", "-r", "72", "-f", str(page),
+                                       "-l", str(page), "-singlefile", pdf], cwd=work)
+        magic, dims, maximum, pixels = ppm.split(b"\n", 3)
+        columns, rows = map(int, dims.split())
+        if magic != b"P6" or maximum != b"255" or len(pixels) != 3 * rows * columns:
+            raise ValueError("unexpected Poppler raster format")
+        colored = [i for i, (r, g, b) in enumerate(zip(pixels[::3], pixels[1::3], pixels[2::3]))
+                   if max(r, g, b) - min(r, g, b) > 20]
+        if not colored:
+            raise ValueError(f"page {page}: missing image")
+        xs = [i % columns for i in colored]
+        x0, x1, y0, y1 = min(xs), max(xs), colored[0] // columns, colored[-1] // columns
+        for token in node.iterfind(".//{*}word"):
+            if float(token.get("xMax")) >= x0 and float(token.get("xMin")) <= x1:
+                if float(token.get("yMax")) > y0 - 2 and float(token.get("yMin")) < y1 + 2:
+                    raise ValueError(f"page {page}: insufficient space between the graphic and text")
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        sin, cos = math.sin(math.radians(angle)), math.cos(math.radians(angle))
+        w, h = width * pt, height * pt
+        if (abs(cx - (148 + left - right) * mm / 2) > 1.5
+                or abs(x1 - x0 + 1 - (w * abs(cos) + h * abs(sin))) > 2
+                or abs(y1 - y0 + 1 - (w * abs(sin) + h * abs(cos))) > 2):
+            raise ValueError(f"page {page}: incorrect rotated image bounds")
+        for dx, dy, expected in [(-w/3, h/4, (18, 81, 127)), (w/3, h/4, (244, 221, 188)),
+                                 (-w/3, -h/4, (95, 188, 182))]:
+            x = round(cx + dx * cos - dy * sin)
+            y = round(cy - dx * sin - dy * cos)
+            offset = 3 * (y * columns + x)
+            if max(abs(a-b) for a, b in zip(pixels[offset:offset+3], expected)) > 8:
+                raise ValueError(f"page {page}: incorrect signal panel orientation or opacity")
+    for y, expected in zip(footers, (0, -4 * mm, 0, -4 * mm)):
+        if abs(y - footers[0] - expected) > 0.1:
+            raise ValueError("incorrect footer after a geometry change")
+    for y, expected in zip(headings, (0, 7 * mm, 0, 7 * mm)):
+        if abs(y - headings[0] - expected) > 0.1:
+            raise ValueError("incorrect top margin after changing, restoring or loading geometry")
+
+
 def verify(work, case):
     pdf = "main.pdf"
     raw = run(["pdftotext", "-layout", pdf, "-"], work)
@@ -150,6 +216,8 @@ def verify(work, case):
             raise ValueError("uncited bibliography entry was printed")
     if case == "matrix":
         verify_matrix(work, pdf)
+    if case == "plates":
+        verify_plates(work, pdf)
     if case == "packages":
         verify_package_output(work, pdf)
     if case == "slides":
@@ -173,7 +241,7 @@ def check(engine, case, binary):
         shutil.copyfile(FIXTURES / f"{case}.tex", work / "main.tex")
         if case == "template":
             shutil.copyfile(FIXTURES / "field-notes.sty", work / "field-notes.sty")
-        if case in ("report", "graphics", "research", "matrix", "packages"):
+        if case in ("report", "graphics", "research", "matrix", "packages", "plates"):
             shutil.copytree(FIXTURES / "parts", work / "parts")
         if engine == "rahul-tex":
             run([binary, "build", "main.tex"], work)

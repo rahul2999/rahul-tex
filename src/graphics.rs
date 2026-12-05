@@ -128,20 +128,88 @@ impl Extent {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Origin {
+    horizontal: f64,
+    vertical: Option<f64>, // None means the TeX baseline.
+}
+impl Origin {
+    pub const BASELINE_LEFT: Self = Self {
+        horizontal: 0.,
+        vertical: None,
+    };
+
+    pub fn parse(value: &str, at: usize) -> Result<Self> {
+        let mut horizontal = None;
+        let mut vertical = None;
+        for ch in value.trim().chars() {
+            match ch {
+                'c' => (),
+                'l' | 'r' if horizontal.is_none() => {
+                    horizontal = Some(if ch == 'l' { 0. } else { 1. })
+                }
+                't' | 'b' | 'B' if vertical.is_none() => {
+                    vertical = Some(match ch {
+                        't' => Some(1.),
+                        'b' => Some(0.),
+                        _ => None,
+                    });
+                }
+                _ => return Err(Error::new(at, "invalid graphic rotation origin")),
+            }
+        }
+        if value.trim().is_empty() {
+            return Err(Error::new(at, "empty graphic rotation origin"));
+        }
+        Ok(Self {
+            horizontal: horizontal.unwrap_or(0.5),
+            vertical: vertical.unwrap_or(Some(0.5)),
+        })
+    }
+}
+
 #[derive(Default)]
-pub struct Size {
+struct Bounds {
     width: Option<Extent>,
     height: Option<Extent>,
+    total_height: bool,
+}
+
+enum Operation {
+    Resize(Bounds),
+    Rotate(f64, Origin),
+}
+
+#[derive(Default)]
+pub struct Size {
+    operations: Vec<Operation>,
     keep_aspect: bool,
 }
+
 impl Size {
     pub fn parse(options: &str, em: f64, at: usize) -> Result<Self> {
         let mut size = Self::default();
+        let mut origin = Origin::BASELINE_LEFT;
         for opt in options.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let (key, val) = opt.split_once('=').unwrap_or((opt, "true"));
             match key.trim() {
-                "width" => size.width = Some(Extent::parse(val, em, at)?),
-                "height" => size.height = Some(Extent::parse(val, em, at)?),
+                "width" | "height" | "totalheight" => {
+                    if !matches!(size.operations.last(), Some(Operation::Resize(_))) {
+                        size.operations.push(Operation::Resize(Bounds::default()));
+                    }
+                    let Some(Operation::Resize(bounds)) = size.operations.last_mut() else {
+                        unreachable!()
+                    };
+                    let extent = Extent::parse(val, em, at)?;
+                    if key.trim() == "width" {
+                        bounds.width = Some(extent);
+                    } else {
+                        bounds.height = Some(extent);
+                        bounds.total_height = key.trim() == "totalheight";
+                    }
+                }
+                "origin" => origin = Origin::parse(val, at)?,
+                "angle" => size.rotate(val, origin, at)?,
                 "keepaspectratio" => {
                     size.keep_aspect = val
                         .trim()
@@ -153,25 +221,163 @@ impl Size {
         }
         Ok(size)
     }
-    pub fn dimensions(&self, image: &Image, line: f64) -> (f64, f64) {
-        let (w, h) = image.natural;
-        let scale = match (
-            self.width.map(|v| v.points(line)),
-            self.height.map(|v| v.points(line)),
-        ) {
-            (Some(x), Some(y)) if !self.keep_aspect => return (x, y),
-            (Some(x), Some(y)) => (x / w).min(y / h),
-            (Some(x), None) => x / w,
-            (None, Some(y)) => y / h,
-            (None, None) => 1.,
+
+    pub fn rotate(&mut self, angle: &str, origin: Origin, at: usize) -> Result<()> {
+        let degrees = angle
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| Error::new(at, "expected a finite rotation angle in degrees"))?;
+        self.operations
+            .push(Operation::Rotate(degrees.rem_euclid(360.), origin));
+        Ok(())
+    }
+
+    pub fn place(&self, image: &Image, line: f64) -> std::result::Result<Placement, &'static str> {
+        let (width, height) = image.natural;
+        let mut placement = Placement {
+            width,
+            height,
+            depth: 0.,
+            matrix: [width, 0., 0., height, 0., 0.],
         };
-        (scale * w, scale * h)
+        for op in &self.operations {
+            match op {
+                Operation::Resize(bounds) => {
+                    let w = bounds.width.map(|v| v.points(line) / placement.width);
+                    let h = bounds.height.map(|v| {
+                        v.points(line)
+                            / if bounds.total_height {
+                                placement.height
+                            } else {
+                                placement.height - placement.depth
+                            }
+                    });
+                    if w.into_iter().chain(h).any(|v| !v.is_finite() || v <= 0.) {
+                        return Err("image has no positive extent to scale; use totalheight for a rotated image below the baseline");
+                    }
+                    let (sx, sy) = match (w, h) {
+                        (Some(x), Some(y)) if !self.keep_aspect => (x, y),
+                        (Some(x), Some(y)) => (x.min(y), x.min(y)),
+                        (Some(s), None) | (None, Some(s)) => (s, s),
+                        _ => unreachable!(),
+                    };
+                    placement.scale(sx, sy);
+                }
+                Operation::Rotate(degrees, origin) => placement.rotate(*degrees, *origin),
+            }
+            if !placement.width.is_finite()
+                || !placement.height.is_finite()
+                || placement.width <= 0.
+                || placement.height <= 0.
+            {
+                return Err("invalid transformed image dimensions");
+            }
+        }
+        Ok(placement)
+    }
+}
+
+// PDF unit-square transform relative to the lower left of the enclosing TeX box.
+#[derive(Clone, Copy)]
+pub struct Placement {
+    pub width: f64,
+    pub height: f64, // Total extent, including the part below the baseline.
+    pub depth: f64,
+    pub matrix: [f64; 6],
+}
+impl Placement {
+    fn scale(&mut self, sx: f64, sy: f64) {
+        self.width *= sx;
+        self.height *= sy;
+        self.depth *= sy;
+        for [x, y] in self.matrix.as_chunks_mut::<2>().0 {
+            *x *= sx;
+            *y *= sy;
+        }
+    }
+
+    fn rotate(&mut self, degrees: f64, origin: Origin) {
+        let (sin, cos) = match degrees {
+            0. => return,
+            90. => (1., 0.),
+            180. => (0., -1.),
+            270. => (-1., 0.),
+            _ => degrees.to_radians().sin_cos(),
+        };
+        let (w, h) = (self.width, self.height);
+        let pivot_x = w * origin.horizontal;
+        let pivot_y = origin.vertical.map_or(self.depth, |fraction| fraction * h);
+        let min_x = (w * cos).min(0.) + (-h * sin).min(0.);
+        let min_y = (w * sin).min(0.) + (h * cos).min(0.);
+        let bottom = min_y + pivot_y * (1. - cos) - pivot_x * sin - self.depth;
+        let top = bottom + w * sin.abs() + h * cos.abs();
+        // The enclosing box includes the baseline even when all ink lies on one side.
+        self.depth = (-bottom).max(0.);
+        self.height = top.max(0.) + self.depth;
+        let [a, b, c, d, e, f] = self.matrix;
+        self.matrix = [
+            a * cos - b * sin,
+            a * sin + b * cos,
+            c * cos - d * sin,
+            c * sin + d * cos,
+            e * cos - f * sin - min_x,
+            e * sin + f * cos - min_y + bottom + self.depth,
+        ];
+        self.width = w * cos.abs() + h * sin.abs();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_transforms_respect_option_order_baselines_and_rotation_origins() {
+        let image = Image {
+            width: 12,
+            height: 8,
+            gray: false,
+            pixels: vec![],
+            alpha: vec![],
+            natural: (12., 8.),
+        };
+        let pt = 72. / 72.27;
+        for (options, width, above, below) in [
+            ("width=60pt,height=30pt,angle=90", 30., 60., 0.),
+            ("width=60pt,height=30pt,angle=-90", 30., 0., 60.),
+            ("width=60pt,height=30pt,origin=lt,angle=180", 60., 60., 0.),
+            ("width=60pt,height=30pt,origin=l,angle=90", 30., 75., 0.),
+            (
+                "width=60pt,height=30pt,origin=c,angle=-30",
+                66.9615,
+                42.9904,
+                12.9904,
+            ),
+            ("angle=90,width=60pt", 60., 90., 0.),
+            ("angle=-90,totalheight=45pt", 30., 0., 45.),
+            (
+                "angle=450,width=30pt,height=30pt,keepaspectratio",
+                20.,
+                30.,
+                0.,
+            ),
+        ] {
+            let size = Size::parse(options, 12., 0).unwrap();
+            let placed = size.place(&image, 200.).unwrap();
+            for (actual, expected) in [
+                (placed.width, width),
+                (placed.height - placed.depth, above),
+                (placed.depth, below),
+            ] {
+                assert!(
+                    (actual / pt - expected).abs() < 0.001,
+                    "{options}: got {actual}, expected {expected} pt"
+                );
+            }
+        }
+    }
 
     #[test]
     fn keeps_rgb_and_alpha_samples_and_reuses_the_image() {

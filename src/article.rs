@@ -28,22 +28,18 @@ pub struct Article {
     pub xcolor: bool,
     pub hyperref: bool,
     pub url: bool,
-    geometry_loaded: bool,
+    pub geometry_loaded: bool,
+    pub page: Geometry,
+    pub two_sided: bool,
     pub amsmath: bool,
     pub operators: HashMap<String, String>,
     pub booktabs: bool,
     pub images: crate::graphics::Images,
     pub number_pages: bool,
     pub recto_chapters: bool,
-    pub width: f64,
-    pub height: f64,
     pub size: f64,
     pub latin_modern: bool,
     pub stretch: f64,
-    pub left: f64,
-    pub right: f64,
-    pub top: f64,
-    pub bottom: f64,
     pub item_gap: f64,
     pub list_gap: f64,
     pub list_indent: f64,
@@ -71,20 +67,16 @@ impl Default for Article {
             hyperref: false,
             url: false,
             geometry_loaded: false,
+            page: Geometry::default(),
+            two_sided: false,
             amsmath: false,
             operators: HashMap::new(),
             booktabs: false,
             images: Default::default(),
             number_pages: false,
-            width: 612.,
-            height: 792.,
             size: 12.,
             latin_modern: false,
             stretch: 1.,
-            left: 72.,
-            right: 72.,
-            top: 72.,
-            bottom: 72.,
             item_gap: 3.,
             list_gap: 4.,
             list_indent: 16.,
@@ -213,12 +205,12 @@ impl Article {
         }
         if self.class == Class::Beamer {
             self.size = 11.;
-            self.width = 128. * 72. / 25.4;
-            self.height = 96. * 72. / 25.4;
-            self.left = 28.;
-            self.right = 28.;
-            self.top = 18.;
-            self.bottom = 18.;
+            self.page.width = 128. * 72. / 25.4;
+            self.page.height = 96. * 72. / 25.4;
+            self.page.left = 28.;
+            self.page.right = 28.;
+            self.page.top = 18.;
+            self.page.bottom = 18.;
         }
         let mut two_sided = class == "book";
         let mut open_right = class == "book";
@@ -226,32 +218,33 @@ impl Article {
             match opt {
                 "" => (),
                 "aspectratio=169" if self.class == Class::Beamer => {
-                    self.width = 160. * 72. / 25.4;
-                    self.height = 90. * 72. / 25.4;
+                    self.page.width = 160. * 72. / 25.4;
+                    self.page.height = 90. * 72. / 25.4;
                 }
                 "oneside" => two_sided = false,
-                "twoside" if self.class.chapters() => two_sided = true,
+                "twoside" if self.class.chapters() || self.class == Class::Article => {
+                    two_sided = true
+                }
                 "openright" if self.class.chapters() => open_right = true,
                 "openany" if self.class.chapters() => open_right = false,
                 "10pt" => self.size = 10.,
                 "11pt" => self.size = 11.,
                 "12pt" => self.size = 12.,
                 "a4paper" => {
-                    self.width = 210. * 72. / 25.4;
-                    self.height = 297. * 72. / 25.4;
+                    self.page.width = 210. * 72. / 25.4;
+                    self.page.height = 297. * 72. / 25.4;
                 }
                 "letterpaper" => {
-                    self.width = 612.;
-                    self.height = 792.;
+                    self.page.width = 612.;
+                    self.page.height = 792.;
                 }
                 _ => return Err(i.error(format!("unsupported {class} option {opt}"))),
             }
         }
+        self.two_sided = two_sided;
         self.recto_chapters = two_sided && open_right;
         self.preamble_commands(i, macros, &mut packages, None)?;
-        if self.width - self.left - self.right < 32. || self.height - self.top - self.bottom < 40. {
-            return Err(i.error("page margins leave insufficient text area"));
-        }
+        self.page.validate(i.position())?;
         Ok(())
     }
 
@@ -368,7 +361,7 @@ impl Article {
                             "graphicx" if opts.is_empty() => self.graphics = true,
                             "booktabs" if opts.is_empty() => self.booktabs = true,
                             "amsmath" if opts.is_empty() => self.amsmath=true,
-                            "geometry" => {self.geometry_loaded = true; self.geometry(&opts, t.at)?;},
+                            "geometry" => {self.geometry_loaded = true; self.page.configure(&opts, self.size, true, t.at)?;},
                             "color" | "xcolor" if opts.is_empty() => self.xcolor=true,
                             "hyperref" => { self.hyperref=true; self.url=true; self.hyper_options(&opts,t.at)?; }
                             "url" if opts.is_empty() => self.url=true,
@@ -401,7 +394,9 @@ impl Article {
                         .filter(|n| (0.1..=8.).contains(n))
                         .ok_or_else(|| Error::new(t.at, "invalid line spacing"))?;
                 }
-                "\\geometry" if self.geometry_loaded => self.geometry(&i.argument()?, t.at)?,
+                "\\geometry" if self.geometry_loaded => {
+                    self.page.configure(&i.argument()?, self.size, true, t.at)?
+                }
                 "\\graphicspath" if self.graphics => {
                     i.spaces();
                     i.expect("{")?;
@@ -564,11 +559,64 @@ impl Article {
         }
         Ok(())
     }
+}
 
-    fn geometry(&mut self, opts: &str, at: usize) -> Result<()> {
+#[derive(Clone, Copy)]
+pub struct Geometry {
+    pub width: f64,
+    pub height: f64,
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
+}
+
+impl Default for Geometry {
+    fn default() -> Self {
+        Self {
+            width: 612.,
+            height: 792.,
+            left: 72.,
+            right: 72.,
+            top: 72.,
+            bottom: 72.,
+        }
+    }
+}
+
+impl Geometry {
+    pub fn text_width(self) -> f64 {
+        self.width - self.left - self.right
+    }
+    pub fn text_height(self) -> f64 {
+        self.height - self.top - self.bottom
+    }
+    fn validate(self, at: usize) -> Result<()> {
+        if self.text_width() < 32. || self.text_height() < 40. {
+            return Err(Error::new(at, "page margins leave insufficient text area"));
+        }
+        Ok(())
+    }
+
+    // A new layout starts with geometry's 70% body, independent of the preamble.
+    pub fn new_layout(self, opts: &str, em: f64, two_sided: bool, at: usize) -> Result<Self> {
+        let left = self.width * if two_sided { 0.12 } else { 0.15 };
+        let mut page = Self {
+            left,
+            right: self.width * 0.3 - left,
+            top: self.height * 0.12,
+            bottom: self.height * 0.18,
+            ..self
+        };
+        page.configure(opts, em, false, at)?;
+        page.validate(at)?;
+        Ok(page)
+    }
+
+    pub fn configure(&mut self, opts: &str, em: f64, preamble: bool, at: usize) -> Result<()> {
         let mut landscape = self.width > self.height;
         let margin = |s: &str| {
-            dimension(s, self.size, at).and_then(|v| {
+            dimension(s, em, at).and_then(|v| {
                 if v < 0. {
                     Err(Error::new(at, "negative page margin"))
                 } else {
@@ -578,6 +626,9 @@ impl Article {
         };
         for opt in option_list(opts, at)? {
             match opt.as_str() {
+                "a4paper" | "a5paper" | "letterpaper" | "landscape" | "portrait" if !preamble => {
+                    continue
+                }
                 "a4paper" => {
                     self.width = 210. * 72. / 25.4;
                     self.height = 297. * 72. / 25.4;

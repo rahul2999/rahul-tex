@@ -549,6 +549,16 @@ fn document_fixtures_compile_identically_as_tex_and_rv() {
                 "/URI (https://example.org/field_log?site=A%20B#north)",
             ],
         ),
+        (
+            "plates",
+            4,
+            &[
+                "Station plan",
+                "Quarter turn",
+                "Oblique view",
+                "Side entrance",
+            ],
+        ),
         ("book", 3, &["Chapter 2", "The route began in chapter 1."]),
         (
             "letter",
@@ -1408,5 +1418,152 @@ fn failed_package_commands_keep_the_previous_pdf() {
             "{body}: {err}"
         );
         assert_eq!(fs::read(project.0.join("saved.pdf")).unwrap(), previous);
+    }
+}
+
+#[test]
+fn geometry_switches_reflow_text_and_restore_page_settings_without_empty_pages() {
+    let p = Project::new();
+    let source = r"\documentclass{article}\usepackage[a5paper,margin=20mm]{geometry}
+\begin{document}\restoregeometry Alpha
+\newgeometry{margin=60mm,top=20mm,bottom=20mm,landscape,letterpaper}
+\savegeometry{narrow}Delta Echo Foxtrot Golf Hotel India Juliett Kilo
+\newpage November
+\newgeometry{left=10mm}Partial
+\loadgeometry{narrow}Again
+\restoregeometry AlphaRestored
+\restoregeometry\end{document}";
+    let result = p.build("geometry.rv", source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = p.pdf("geometry.pdf");
+    assert!(pdf.contains("/MediaBox [0 0 419.528 595.276]"));
+    let mm = 72. / 25.4;
+    assert_eq!(pdf.matches("/Type /Page /Parent").count(), 6);
+    assert_eq!(
+        text_origin(&pdf, "Alpha"),
+        text_origin(&pdf, "AlphaRestored")
+    );
+    for word in ["November", "Again"] {
+        assert!((text_origin(&pdf, word).0 - 60. * mm).abs() < 0.01);
+    }
+    assert!((text_origin(&pdf, "Partial").0 - 10. * mm).abs() < 0.01);
+    let initial_top = text_origin(&pdf, "Alpha").1;
+    let partial_top = text_origin(&pdf, "Partial").1;
+    assert!((initial_top - partial_top - (210. * 0.12 - 20.) * mm).abs() < 0.01);
+    let runs: Vec<_> = pdf
+        .lines()
+        .filter_map(|line| line.split_once(" Tm (")?.1.strip_suffix(") Tj ET"))
+        .collect();
+    let narrow = &runs[runs.iter().position(|s| s.starts_with("Delta")).unwrap()
+        ..runs.iter().position(|s| *s == "November").unwrap()];
+    assert!(narrow.len() >= 3);
+    assert_eq!(
+        narrow.join(" ").replace("- ", ""),
+        "Delta Echo Foxtrot Golf Hotel India Juliett Kilo"
+    );
+}
+
+#[test]
+fn automatic_page_breaks_inherit_the_current_geometry_across_input_files() {
+    let project = Project::new();
+    let mut part = String::from(r"\newgeometry{left=30mm,right=20mm,top=90mm,bottom=95mm}");
+    for line in 1..=18 {
+        part.push_str(&format!(r"Reading{line}\par "));
+    }
+    fs::write(project.0.join("readings.tex"), part).unwrap();
+    let source = r"\documentclass{article}\usepackage[a5paper,margin=18mm]{geometry}
+\begin{document}Before\input{readings}\restoregeometry After\end{document}";
+    let result = project.build("plate.rv", source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = project.pdf("plate.pdf");
+    let mm = 72. / 25.4;
+    let mut tops = 1;
+    let mut previous = f64::INFINITY;
+    for line in 1..=18 {
+        let (x, y) = text_origin(&pdf, &format!("Reading{line}"));
+        assert!((x - 30. * mm).abs() < 0.001);
+        assert!((95. * mm..=120. * mm).contains(&y));
+        if y > previous {
+            tops += 1;
+        }
+        previous = y;
+    }
+    assert!(tops >= 3);
+    assert_eq!(pdf.matches("/Type /Page /Parent").count(), tops + 2);
+    assert_eq!(text_origin(&pdf, "Before"), text_origin(&pdf, "After"));
+}
+
+#[test]
+fn geometry_mirrors_the_active_margins_by_physical_page() {
+    let p = Project::new();
+    let source = r"\documentclass[twoside]{article}\usepackage[left=10mm,right=24mm]{geometry}
+\begin{document}Odd\newpage Even\newgeometry{left=15mm,right=21mm}NextOdd\newpage NextEven\end{document}";
+    let result = p.build("booklet.tex", source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = p.pdf("booklet.pdf");
+    for (word, mm) in [
+        ("Odd", 10.),
+        ("Even", 24.),
+        ("NextOdd", 15.),
+        ("NextEven", 21.),
+    ] {
+        assert!((text_origin(&pdf, word).0 - mm * 72. / 25.4).abs() < 0.001);
+    }
+}
+
+#[test]
+fn geometry_and_rotation_errors_preserve_the_previous_pdf() {
+    let p = Project::new();
+    fs::write(
+        p.0.join("key.png"),
+        include_bytes!("fixtures/documents/parts/signal.png"),
+    )
+    .unwrap();
+    assert!(p.build("survey.tex", TEX).status.success());
+    let old = fs::read(p.0.join("survey.pdf")).unwrap();
+    for (body, expected) in [
+        (r"\newgeometry{margin=6in}", "insufficient text area"),
+        (r"\loadgeometry{absent}", "unknown saved geometry"),
+        (
+            r"\begin{minipage}{0.5\textwidth}\newgeometry{margin=10mm}\end{minipage}",
+            "document-level",
+        ),
+        (r"\includegraphics[angle=NaN]{key}", "finite rotation angle"),
+        (
+            r"\includegraphics[origin=z,angle=90]{key}",
+            "rotation origin",
+        ),
+        (r"\rotatebox{20}{Words}", "single PNG graphic"),
+        (
+            r"\includegraphics[angle=-90,height=40pt]{key}",
+            "totalheight",
+        ),
+        (
+            r"\includegraphics[height=12in,angle=90]{key}",
+            "exceeds the available width",
+        ),
+    ] {
+        let doc = format!(
+            r"\documentclass{{article}}\usepackage{{graphicx,geometry}}\begin{{document}}{body}\end{{document}}"
+        );
+        let result = p.build("survey.tex", &doc);
+        let diagnostic = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && diagnostic.contains(expected),
+            "{body}: {diagnostic}"
+        );
+        assert_eq!(old, fs::read(p.0.join("survey.pdf")).unwrap());
     }
 }

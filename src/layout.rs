@@ -156,6 +156,7 @@ pub enum TableRow {
 }
 
 pub enum Block {
+    Geometry(crate::article::Geometry),
     Bibliography,
     Equations(math::Alignment),
     Image(usize, crate::graphics::Size),
@@ -189,8 +190,7 @@ pub enum Mark {
     },
     Image {
         id: usize,
-        width: f64,
-        height: f64,
+        placement: crate::graphics::Placement,
     },
     Text {
         style: Style,
@@ -575,11 +575,13 @@ fn rows_for(
     x: f64,
     width: f64,
     paragraph_gap: f64,
+    page_height: f64,
 ) -> Result<Vec<Row>, &'static str> {
     let mut rows = vec![];
     let mut i = 0;
     while i < blocks.len() {
         match &blocks[i] {
+            Block::Geometry(_) => return Err("unexpected nested page geometry"),
             Block::PageBreak { recto } => rows.push(Row::PageBreak { recto: *recto }),
             Block::ParagraphBreak => {
                 if matches!(blocks.get(i + 1), Some(Block::Text(_))) {
@@ -655,7 +657,8 @@ fn rows_for(
                     } else {
                         a.list_indent
                     };
-                    let mut body = rows_for(item, a, x + indent, width - indent, a.parsep)?;
+                    let mut body =
+                        rows_for(item, a, x + indent, width - indent, a.parsep, page_height)?;
                     if !body.iter().any(|r| matches!(r, Row::Ink { .. })) {
                         body.insert(
                             0,
@@ -704,21 +707,17 @@ fn rows_for(
                 rows.push(Row::Gap(a.list_gap));
             }
             Block::Image(id, size) => {
-                let (w, h) = size.dimensions(&a.images.items[*id], width);
-                if w > width + 1e-8 {
+                let placement = size.place(&a.images.items[*id], width)?;
+                if placement.width > width + 1e-8 {
                     return Err("image exceeds the available width");
                 }
                 rows.push(Row::Ink {
-                    height: h,
-                    baseline: Some(h),
+                    height: placement.height,
+                    baseline: Some(placement.height - placement.depth),
                     marks: vec![Positioned {
                         x,
-                        y: h,
-                        mark: Mark::Image {
-                            id: *id,
-                            width: w,
-                            height: h,
-                        },
+                        y: placement.height,
+                        mark: Mark::Image { id: *id, placement },
                     }],
                 });
             }
@@ -743,10 +742,16 @@ fn rows_for(
                     x + width / 2.,
                     width / 2.,
                     paragraph_gap,
+                    page_height,
                 )?);
             }
             Block::Center(contents) => {
-                let mut inner = rows_for(contents, a, x, width, paragraph_gap)?;
+                let centered_image = matches!(contents.as_slice(), [Block::Image(..)]);
+                let image_skip = (a.size - 2.) * 72. / 72.27;
+                if centered_image && i > 0 {
+                    rows.push(Row::Gap(image_skip));
+                }
+                let mut inner = rows_for(contents, a, x, width, paragraph_gap, page_height)?;
                 for row in &mut inner {
                     if let Row::Ink { marks, .. } = row {
                         let left = marks.iter().map(|m| m.x).fold(f64::INFINITY, f64::min);
@@ -757,8 +762,8 @@ fn rows_for(
                                     Mark::Text { width, .. }
                                     | Mark::Delimiter { width, .. }
                                     | Mark::Radical { width, .. }
-                                    | Mark::Image { width, .. }
                                     | Mark::Rule { width, .. } => width,
+                                    Mark::Image { placement, .. } => placement.width,
                                 }
                             })
                             .fold(x, f64::max);
@@ -769,15 +774,20 @@ fn rows_for(
                     }
                 }
                 rows.extend(inner);
+                if centered_image && i + 1 < blocks.len() {
+                    rows.push(Row::Gap(image_skip));
+                }
             }
             Block::Frame(contents) => {
                 let leading = baseline_skip(a.font_size(r"\normalsize")) * a.stretch;
-                let (height, _, marks) =
-                    pack(rows_for(contents, a, x, width, paragraph_gap)?, leading);
+                let (height, _, marks) = pack(
+                    rows_for(contents, a, x, width, paragraph_gap, page_height)?,
+                    leading,
+                );
                 if marks.is_empty() {
                     return Err("empty presentation frame");
                 }
-                let available = a.height - a.top - a.bottom;
+                let available = page_height;
                 if height > available {
                     return Err("presentation frame is too tall for one slide");
                 }
@@ -797,7 +807,7 @@ fn rows_for(
                 let left_width = width * frac;
                 let leading = baseline_skip(a.font_size("\\normalsize")) * a.stretch;
                 let (mut height, mut baseline, mut marks) = pack(
-                    rows_for(contents, a, x, left_width, paragraph_gap)?,
+                    rows_for(contents, a, x, left_width, paragraph_gap, page_height)?,
                     leading,
                 );
                 if blocks.get(i + 1).is_some_and(is_fill) {
@@ -811,6 +821,7 @@ fn rows_for(
                                     x + width - right_width,
                                     right_width,
                                     paragraph_gap,
+                                    page_height,
                                 )?,
                                 leading,
                             );
@@ -843,13 +854,42 @@ fn rows_for(
 }
 
 pub fn typeset(a: &Article) -> Result<Vec<Page>, &'static str> {
-    let height = a.height - a.top - a.bottom;
-    let mut pages = vec![];
+    let mut pages = Vec::new();
+    let mut geometry = a.page;
+    let mut rest = &a.blocks[..];
+    while let Some(index) = rest.iter().position(|b| matches!(b, Block::Geometry(_))) {
+        typeset_section(&rest[..index], a, geometry, &mut pages, false)?;
+        let Block::Geometry(next) = rest[index] else {
+            unreachable!()
+        };
+        geometry = next;
+        rest = &rest[index + 1..];
+    }
+    typeset_section(rest, a, geometry, &mut pages, true)?;
+    Ok(pages)
+}
+
+fn typeset_section(
+    blocks: &[Block],
+    a: &Article,
+    geometry: crate::article::Geometry,
+    pages: &mut Vec<Page>,
+    last: bool,
+) -> Result<(), &'static str> {
+    let first_page = pages.len();
     let mut page = vec![];
     let mut cursor = Cursor::default();
     let topskip = a.font_size("\\normalsize");
     let leading = baseline_skip(topskip) * a.stretch;
-    for row in rows_for(&a.blocks, a, a.left, a.width - a.left - a.right, 0.)? {
+    let height = geometry.text_height();
+    let horizontal_shift = |page_index: usize| {
+        if a.geometry_loaded && a.two_sided && page_index % 2 == 1 {
+            geometry.right - geometry.left
+        } else {
+            0.
+        }
+    };
+    for row in rows_for(blocks, a, geometry.left, geometry.text_width(), 0., height)? {
         match row {
             Row::PageBreak { recto } => {
                 if !page.is_empty() {
@@ -878,15 +918,17 @@ pub fn typeset(a: &Article) -> Result<Vec<Page>, &'static str> {
                 if top + h > height {
                     return Err("block is too tall for a page");
                 }
+                let shift = horizontal_shift(pages.len());
                 for mut m in marks {
-                    m.y = a.height - a.top - top - m.y;
+                    m.x += shift;
+                    m.y = geometry.height - geometry.top - top - m.y;
                     page.push(m);
                 }
                 cursor.place(top, h, baseline);
             }
         }
     }
-    if !page.is_empty() || pages.is_empty() {
+    if !page.is_empty() || (last && pages.is_empty()) {
         pages.push(page);
     }
     if a.number_pages {
@@ -897,15 +939,19 @@ pub fn typeset(a: &Article) -> Result<Vec<Page>, &'static str> {
             color: None,
             link: None,
         };
-        for (i, page) in pages.iter_mut().enumerate() {
+        for (i, page) in pages.iter_mut().enumerate().skip(first_page) {
             let text = (i + 1).to_string();
             let width = text
                 .chars()
                 .map(|c| Glyph::new(c, style).width())
                 .sum::<f64>();
             page.push(Positioned {
-                x: (a.width - width) / 2.,
-                y: a.bottom / 2.,
+                x: geometry.left + horizontal_shift(i) + (geometry.text_width() - width) / 2.,
+                y: if a.geometry_loaded {
+                    geometry.bottom - 30. * 72. / 72.27
+                } else {
+                    geometry.bottom / 2.
+                },
                 mark: Mark::Text {
                     style,
                     text,
@@ -915,5 +961,5 @@ pub fn typeset(a: &Article) -> Result<Vec<Page>, &'static str> {
             });
         }
     }
-    Ok(pages)
+    Ok(())
 }

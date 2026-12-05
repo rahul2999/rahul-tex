@@ -23,9 +23,10 @@ Use the same source syntax in `.tex` and `.rv` files. The [compatibility guide](
 
 | Feature | Supported syntax |
 | --- | --- |
-| Article setup | `article` with `10pt`, `11pt`, or `12pt` and `a4paper` or `letterpaper`. The default is 12 pt on US Letter. Set paper size, orientation and margins with `\geometry{a5paper,landscape,margin=15mm}`. |
+| Article setup | `article` with `10pt`, `11pt`, or `12pt` and `a4paper` or `letterpaper`. The default is 12 pt on US Letter. Set paper size, orientation and margins with `\geometry{a5paper,landscape,margin=15mm}`. Switch margins for later pages with `\newgeometry` and return to the preamble layout with `\restoregeometry`. |
 | Text | Blank-line paragraphs, explicit line breaks, numbered and unnumbered sections, bold, italic, scoped emphasis, monospace, scoped size changes, printable ASCII, and the typographic apostrophe. |
 | Layout | Bulleted and numbered lists, `\setlist[itemize]` spacing and margins, `\setstretch`, `\vspace`, `\hrule`, and `\hfill`. Two top-aligned minipages separated by `\hfill` can share a row when their fractions of `\textwidth` fit. |
+| Graphics | Size and rotate standalone PNGs with `\includegraphics[width=90pt,angle=90]{signal}`. Use `\rotatebox[origin=c]{-30}{\includegraphics{signal}}` to turn an image clockwise about its center. [Four-page example](tests/fixtures/documents/plates.tex) |
 | Macros | Preamble `\newcommand` definitions with up to nine required braced arguments, including nested calls. |
 | Links | `\href{target}{label}` for HTTP, HTTPS, email, and telephone links. `\url` prints a literal URL and makes it clickable with `hyperref`. `\nolinkurl` prints it without a link. Package options and `\hypersetup` set PDF title, author and link colors. |
 | Color | `\definecolor`, `\colorlet`, `\textcolor` and scoped `\color` support named colors, mixes, HTML, RGB, rgb, gray and cmyk. |
