@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added matrices, indexed roots, local BibTeX style execution, package option and dependency handling, and full-width `booktabs` rules.
+
 - Added aligned and numbered equations, `\eqref`, stacked fractions and square roots. Numeric citations can now use local `.bib` databases with built-in `plain` and `unsrt` styles.
 
 - Added multi-file compilation, numbered headings and lists, references, basic chapter and letter layouts, presentation frames, tables, inline bibliographies and PNG graphics. Project-local style files can define reusable macros. Added ten document fixtures shared with the compiler comparison suite.

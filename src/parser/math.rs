@@ -37,11 +37,7 @@ impl Parser<'_> {
             }
             if let Some(m) = self.macros.get(next) {
                 let token = self.input.pop()?;
-                let mut args = Vec::new();
-                for _ in 0..m.count {
-                    args.push(self.input.group()?);
-                }
-                self.input.expand(&m.body, &args, token.at)?;
+                m.expand(self.input, token.at)?;
                 continue;
             }
             let atom = self.math_atom(style, display, depth)?;
@@ -115,22 +111,74 @@ impl Parser<'_> {
             }
             r"\sqrt" => {
                 self.input.spaces();
-                if self.input.peek() == "[" {
-                    return Err(Error::new(t.at, "indexed roots are unsupported"));
-                }
+                let index = if self.input.eat("[") {
+                    let small = Style {
+                        size: (style.size * 0.55).max(1.),
+                        ..style
+                    };
+                    let degree = self.math_sequence(End::Token("]"), small, false, depth + 1)?;
+                    self.input.expect("]")?;
+                    Some(MathBox::from_glyphs(&degree))
+                } else {
+                    None
+                };
                 let body = self.math_atom(style, display, depth + 1)?;
-                Glyph::formula(MathBox::radical(MathBox::from_glyphs(&body), style), style)
+                Glyph::formula(
+                    MathBox::radical(MathBox::from_glyphs(&body), index, style),
+                    style,
+                )
             }
             r"\begin" => {
-                if self.input.argument()? != "aligned" {
-                    return Err(Error::new(t.at, "expected aligned math environment"));
-                }
-                Glyph::formula(self.equations("aligned", style, depth + 1)?.inline(), style)
+                let env = self.input.argument()?;
+                let fences = match env.as_str() {
+                    "aligned" | "matrix" | "smallmatrix" => None,
+                    "pmatrix" => Some(("(", ")")),
+                    "bmatrix" => Some(("[", "]")),
+                    "Bmatrix" => Some(("{", "}")),
+                    "vmatrix" => Some(("|", "|")),
+                    "Vmatrix" => Some(("||", "||")),
+                    _ => {
+                        return Err(Error::new(
+                            t.at,
+                            format!("unsupported math environment {env}"),
+                        ))
+                    }
+                };
+                let cell_style = if env == "smallmatrix" {
+                    Style {
+                        size: (style.size * 0.7).max(1.),
+                        ..style
+                    }
+                } else {
+                    style
+                };
+                let grid = self.equations(&env, cell_style, depth + 1)?.inline();
+                Glyph::formula(
+                    match fences {
+                        Some((left, right)) => grid.fenced(left, right, style.size),
+                        None => grid,
+                    },
+                    style,
+                )
             }
             "=" | "+" | "-" | "*" | "/" | "<" | ">" => {
                 return Ok([' ', text.as_bytes()[0] as char, ' ']
                     .map(|c| Glyph::math(c, style))
                     .into());
+            }
+            r"\quad" | r"\qquad" | r"\," => {
+                let em = match text {
+                    r"\quad" => 1.,
+                    r"\qquad" => 2.,
+                    _ => 1. / 6.,
+                };
+                Glyph::formula(
+                    MathBox {
+                        width: em * style.size,
+                        ..Default::default()
+                    },
+                    style,
+                )
             }
             r"\pm" => {
                 return Ok([' ', '±', ' '].map(|c| Glyph::math(c, style)).into());
@@ -147,7 +195,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn equations(&mut self, env: &str, style: Style, depth: usize) -> Result<Alignment> {
-        let aligned = matches!(env, "align" | "align*" | "aligned");
+        let matrix = env.ends_with("matrix");
+        let aligned = matrix || matches!(env, "align" | "align*" | "aligned");
         let numbered = matches!(env, "equation" | "align");
         let mut rows = Vec::new();
         let mut cells = Vec::new();
@@ -155,7 +204,7 @@ impl Parser<'_> {
         let mut label = None;
         let mut suppress = false;
         loop {
-            cell.extend(self.math_sequence(End::Cell, style, true, depth)?);
+            cell.extend(self.math_sequence(End::Cell, style, !matrix, depth)?);
             let t = self.input.pop()?;
             match self.input.text(t) {
                 "&" if aligned => cells.push(MathBox::from_glyphs(&std::mem::take(&mut cell))),
@@ -213,6 +262,6 @@ impl Parser<'_> {
                 token => return Err(Error::new(t.at, format!("unexpected {token} in {env}"))),
             }
         }
-        Ok(Alignment::new(rows, style))
+        Ok(Alignment::new(rows, style, matrix))
     }
 }

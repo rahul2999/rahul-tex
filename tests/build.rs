@@ -529,6 +529,16 @@ fn document_fixtures_compile_identically_as_tex_and_rv() {
                 "Harbor Press, 2022.",
             ],
         ),
+        (
+            "matrix",
+            1,
+            &[
+                "Coastal methods",
+                "calibration follows [R2020, R2022].",
+                "Harbor Press.",
+                "Station calibration.",
+            ],
+        ),
         ("book", 3, &["Chapter 2", "The route began in chapter 1."]),
         (
             "letter",
@@ -909,4 +919,239 @@ See \cite{guide,atlas}.\bibliography{names}\end{document}",
     assert!(pdf.contains("See [2, 1]."));
     assert!(pdf.contains("Jane Hill and Maps and Charts, Ltd., editors."));
     assert!(pdf.contains("Alex West, Jr."));
+}
+
+#[test]
+fn matrices_nest_and_root_indices_stay_above_the_operand() {
+    let p = Project::new();
+    for env in [
+        "matrix",
+        "smallmatrix",
+        "pmatrix",
+        "bmatrix",
+        "Bmatrix",
+        "vmatrix",
+        "Vmatrix",
+    ] {
+        let source = format!(
+            r"\documentclass{{article}}\usepackage{{amsmath}}\begin{{document}}
+\[\begin{{{env}}} A & \sqrt[3]{{Q}} \\ C & \begin{{matrix}} \sqrt[n]{{R}} \\ D \end{{matrix}}\end{{{env}}}\]\end{{document}}"
+        );
+        let r = p.build("grid.rv", &source);
+        assert!(
+            r.status.success(),
+            "{env}: {}",
+            String::from_utf8_lossy(&r.stderr)
+        );
+        let pdf = p.pdf("grid.pdf");
+        let (ix, iy) = text_origin(&pdf, "3");
+        let (x, y) = text_origin(&pdf, "Q");
+        assert!(ix < x && iy > y, "{env}");
+        assert!((text_origin(&pdf, "A").0 - text_origin(&pdf, "C").0).abs() < 1.);
+        assert!(text_origin(&pdf, "A").1 > text_origin(&pdf, "C").1);
+        assert!(text_origin(&pdf, "R").1 > text_origin(&pdf, "D").1);
+    }
+}
+
+#[test]
+fn package_lists_forward_options_and_run_dependencies_once_in_source_order() {
+    let p = Project::new();
+    fs::write(
+        p.0.join("words.sty"),
+        r"\ProvidesPackage{words}
+\providecommand*\term{Default}
+\DeclareOption{short}{\renewcommand{\term}{Brief}}
+\DeclareOption{long}{\renewcommand{\term}{Extended}}
+\ExecuteOptions{long}
+\ProcessOptions*\relax
+\endinput
+\ignored",
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("pass.sty"),
+        r"\DeclareOption*{\PassOptionsToPackage{\CurrentOption}{words}}
+\ProcessOptions*\relax
+\RequirePackage{words}",
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("tail.sty"),
+        r"\providecommand{\term}{Wrong}
+\newcommand{\closing}{Done}",
+    )
+    .unwrap();
+    let src = r"\documentclass{article}\PassOptionsToPackage{long,short}{pass}
+\usepackage{pass,words,tail}\begin{document}\term{} \closing{}.\end{document}";
+    let r = p.build("settings.tex", src);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    assert!(p.pdf("settings.pdf").contains("Brief Done."));
+    let old = fs::read(p.0.join("settings.pdf")).unwrap();
+    for (s, message) in [
+        (
+            src.replace("long,short", "unknown"),
+            "unknown package option unknown",
+        ),
+        (
+            src.replace(
+                r"\begin{document}",
+                r"\usepackage[other]{words}\begin{document}",
+            ),
+            "option clash for package words",
+        ),
+        (
+            src.replace("pass,words,tail", "pass,absent,tail"),
+            "absent.sty",
+        ),
+    ] {
+        let r = p.build("settings.tex", &s);
+        assert!(
+            !r.status.success() && String::from_utf8_lossy(&r.stderr).contains(message),
+            "{}",
+            String::from_utf8_lossy(&r.stderr)
+        );
+        assert_eq!(fs::read(p.0.join("settings.pdf")).unwrap(), old);
+    }
+}
+
+#[test]
+fn custom_style_runs_functions_macros_loops_and_reverse_iteration() {
+    let p = Project::new();
+    fs::write(
+        p.0.join("sample.bib"),
+        r#"@book{a, title=series, author={de Vries, Ana}, year=2022}
+@book{b, title={West}, author={Moore, Kai}, year=2021}"#,
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("sample.bst"),
+        r#"ENTRY {title author year} {} {}
+MACRO {series} {"East"}
+INTEGERS { n }
+FUNCTION {begin.list} { "\begin{thebibliography}{99}" write$ newline$ }
+FUNCTION {end.list} { "\end{thebibliography}" write$ newline$ }
+FUNCTION {render} {
+  "\bibitem{" cite$ * "}" * write$
+  #0 'n := { n #2 < } { n #1 + 'n := } while$
+  n int.to.str$ write$ " " write$
+  author #1 "{f.~}{vv~}{ll}" format.name$ write$
+  " / " write$ title write$ newline$
+}
+READ
+EXECUTE {begin.list}
+REVERSE {render}
+EXECUTE {end.list}"#,
+    )
+    .unwrap();
+    let src = r"\documentclass{article}\begin{document}Use \cite{a,b}.
+\bibliography{sample}\bibliographystyle{sample}\end{document}";
+    let r = p.build("refs.rv", src);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let pdf = p.pdf("refs.pdf");
+    assert!(pdf.contains("Use [2, 1]."));
+    assert!(pdf.contains("2 K. Moore / West"));
+    assert!(pdf.contains("2 A. de Vries / East"));
+}
+
+#[test]
+fn style_failures_report_the_source_and_preserve_the_previous_pdf() {
+    let p = Project::new();
+    fs::write(p.0.join("refs.bib"), "@misc{x,title={Mark}}").unwrap();
+    assert!(p
+        .build(
+            "main.tex",
+            r"\documentclass{article}\begin{document}Previous.\end{document}"
+        )
+        .status
+        .success());
+    let old = fs::read(p.0.join("main.pdf")).unwrap();
+    let source = r"\documentclass{article}\begin{document}See \cite{x}.
+\bibliographystyle{broken}\bibliography{refs}\end{document}";
+    for (program, msg) in [
+        ("FUNCTION {render} { unsupported.op$ }", "broken.bst:3:"),
+        ("FUNCTION {render} { pop$ }", "BST stack underflow"),
+        (
+            "FUNCTION {render} { { #1 } { skip$ } while$ }",
+            "BST execution limit exceeded",
+        ),
+        (
+            r#"FUNCTION {render} { "\begin{thebibliography}{9}" write$ "\bibitem{x}\bad" write$ "\end{thebibliography}" write$ }"#,
+            "generated bibliography",
+        ),
+        ("FUNCTION {render} {", "unclosed BST block"),
+    ] {
+        fs::write(
+            p.0.join("broken.bst"),
+            format!("ENTRY {{title}} {{}} {{}}\nREAD\n{program}\nITERATE {{render}}\n"),
+        )
+        .unwrap();
+        let r = p.build("main.tex", source);
+        assert!(
+            !r.status.success() && String::from_utf8_lossy(&r.stderr).contains(msg),
+            "{}",
+            String::from_utf8_lossy(&r.stderr)
+        );
+        assert_eq!(fs::read(p.0.join("main.pdf")).unwrap(), old);
+    }
+}
+
+#[test]
+fn malformed_matrices_and_indices_keep_the_previous_pdf() {
+    let p = Project::new();
+    let doc = |math: &str| {
+        format!(r"\documentclass{{article}}\begin{{document}}\[{math}\]\end{{document}}")
+    };
+    assert!(p.build("old.rv", &doc(r"\sqrt[3]{a}")).status.success());
+    let old = fs::read(p.0.join("old.pdf")).unwrap();
+    for math in [
+        r"\sqrt[3{x}",
+        r"\begin{matrix}a&b\end{pmatrix}",
+        r"\begin{matrix}a&\end{document}",
+    ] {
+        let r = p.build("old.rv", &doc(math));
+        assert!(!r.status.success());
+        assert_eq!(fs::read(p.0.join("old.pdf")).unwrap(), old);
+    }
+}
+
+#[test]
+fn booktabs_rules_follow_the_package_and_keep_their_requested_widths() {
+    let p = Project::new();
+    let doc = r"\documentclass{article}\usepackage{booktabs}\begin{document}
+\begin{tabular}{lr}\toprule[1pt] Pier & Depth \\
+\midrule[0.5pt] North & 12 \\ \addlinespace[3pt] South & 16 \\ \bottomrule[1pt]\end{tabular}
+Next paragraph.\end{document}";
+    let r = p.build("table.tex", doc);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let pdf = p.pdf("table.pdf");
+    assert_eq!(pdf.matches("0.996 w ").count(), 2);
+    assert_eq!(pdf.matches("0.498 w ").count(), 1);
+    let old = fs::read(p.0.join("table.pdf")).unwrap();
+    let r = p.build("table.tex", &doc.replace(r"\usepackage{booktabs}", ""));
+    assert!(!r.status.success());
+    assert_eq!(fs::read(p.0.join("table.pdf")).unwrap(), old);
+}
+
+#[cfg(unix)]
+#[test]
+fn project_styles_and_packages_use_the_same_file_boundary_as_input() {
+    use std::os::unix::fs::symlink;
+    let project = Project::new();
+    let outside = Project::new();
+    for (ext, cmd) in [
+        ("sty", r"\usepackage{linked}"),
+        ("bst", r"\bibliographystyle{linked}"),
+    ] {
+        let name = format!("linked.{ext}");
+        fs::write(outside.0.join(&name), "Outside").unwrap();
+        symlink(outside.0.join(&name), project.0.join(&name)).unwrap();
+        let doc =
+            format!(r"\documentclass{{article}}{cmd}\begin{{document}}Hello.\end{{document}}");
+        let r = project.build("link.rv", &doc);
+        assert!(
+            !r.status.success()
+                && String::from_utf8_lossy(&r.stderr).contains("inside the project directory")
+        );
+        assert!(!project.0.join("link.pdf").exists());
+    }
 }

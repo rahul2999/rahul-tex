@@ -1,5 +1,7 @@
+mod packages;
 use crate::input::{Error, Input, Result, Token};
 use crate::layout::Block;
+use packages::{option_list, Options, Packages};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -21,6 +23,7 @@ pub struct Article {
     pub class: Class,
     pub fields: HashMap<String, Vec<Token>>,
     pub graphics: bool,
+    pub booktabs: bool,
     pub images: crate::graphics::Images,
     pub number_pages: bool,
     pub recto_chapters: bool,
@@ -54,6 +57,7 @@ impl Default for Article {
             fields: HashMap::new(),
             recto_chapters: false,
             graphics: false,
+            booktabs: false,
             images: Default::default(),
             number_pages: false,
             width: 612.,
@@ -143,6 +147,16 @@ pub struct Macro {
     pub body: Vec<Token>,
 }
 
+impl Macro {
+    pub fn expand(&self, input: &mut Input, at: usize) -> Result<()> {
+        let mut args = Vec::new();
+        for _ in 0..self.count {
+            args.push(input.group()?);
+        }
+        input.expand(&self.body, &args, at)
+    }
+}
+
 impl Article {
     pub fn font_size(&self, command: &str) -> f64 {
         let sizes = match self.size as u8 {
@@ -159,7 +173,13 @@ impl Article {
         sizes[index] * 72. / 72.27
     }
     pub fn preamble(&mut self, i: &mut Input, macros: &mut HashMap<String, Macro>) -> Result<()> {
+        let mut packages = Packages::default();
         i.spaces();
+        while i.peek() == r"\PassOptionsToPackage" {
+            let t = i.pop()?;
+            packages.pass(i, t.at)?;
+            i.spaces();
+        }
         i.expect("\\documentclass")?;
         let options = i.options()?;
         let class = i.argument()?;
@@ -216,6 +236,21 @@ impl Article {
             ("blue".to_owned(), [0, 0, 255]),
             ("black".to_owned(), [0, 0, 0]),
         ]);
+        self.preamble_commands(i, macros, &mut colors, &mut packages, None)?;
+        if self.width - self.left - self.right < 32. || self.height - self.top - self.bottom < 40. {
+            return Err(i.error("page margins leave insufficient text area"));
+        }
+        Ok(())
+    }
+
+    fn preamble_commands(
+        &mut self,
+        i: &mut Input,
+        macros: &mut HashMap<String, Macro>,
+        colors: &mut HashMap<String, [u8; 3]>,
+        packages: &mut Packages,
+        mut local: Option<&mut Options>,
+    ) -> Result<()> {
         loop {
             i.spaces();
             let t = i.pop()?;
@@ -234,7 +269,33 @@ impl Article {
                     self.fields.insert(cmd.into(), i.group()?);
                 }
                 "\\input" => i.input_file(t.at, false)?,
-                "\\begin" if i.argument()? == "document" => break,
+                "\\begin" if local.is_none() && i.argument()? == "document" => break,
+                "\0endpackage" if local.is_some() => break,
+                "\\relax" => (),
+                "\\endinput" if local.is_some() => i.end_file(t.at)?,
+                "\\DeclareOption" if local.is_some() => {
+                    if i.eat("*") {
+                        local.as_deref_mut().unwrap().fallback = Some(i.group()?);
+                        continue;
+                    }
+                    let name = i.argument()?;
+                    local
+                        .as_deref_mut()
+                        .unwrap()
+                        .declare(name, i.group()?, t.at)?;
+                }
+                "\\ExecuteOptions" if local.is_some() => {
+                    let defaults = option_list(&i.argument()?, t.at)?;
+                    local.as_deref().unwrap().apply(i, &defaults, t.at)?;
+                }
+                "\\ProcessOptions" if local.is_some() => {
+                    let supplied_order = i.eat("*");
+                    local
+                        .as_deref_mut()
+                        .unwrap()
+                        .process(i, supplied_order, t.at)?;
+                }
+                "\\PassOptionsToPackage" => packages.pass(i, t.at)?,
                 "\\NeedsTeXFormat" => {
                     if i.argument()? != "LaTeX2e" || !i.options()?.is_empty() {
                         return Err(Error::new(t.at, "unsupported LaTeX format requirement"));
@@ -247,28 +308,67 @@ impl Article {
                     i.group()?;
                     i.options()?;
                 }
-                "\\usepackage" | "\\RequirePackage" => {
-                    let opts = i.options()?;
+                cmd @ ("\\usepackage" | "\\RequirePackage" | "\\RequirePackageWithOptions") => {
+                    let opts = if cmd == r"\RequirePackageWithOptions" {
+                        local
+                            .as_deref()
+                            .ok_or_else(|| {
+                                Error::new(t.at, "RequirePackageWithOptions needs a package")
+                            })?
+                            .requested
+                            .join(",")
+                    } else {
+                        i.options()?
+                    };
                     let names = i.argument()?;
                     for name in names.split(',').map(str::trim) {
+                        let mut requested = packages.pending.remove(name).unwrap_or_default();
+                        for option in option_list(&opts, t.at)? {
+                            if !requested.contains(&option) {
+                                requested.push(option);
+                            }
+                        }
+                        if let Some(previous) = packages.loaded.get(name) {
+                            if !requested.iter().all(|opt| previous.contains(opt)) {
+                                return Err(Error::new(
+                                    t.at,
+                                    format!("option clash for package {name}"),
+                                ));
+                            }
+                            continue;
+                        }
+                        packages.loaded.insert(name.to_owned(), requested.clone());
+                        if i.local_package(name, t.at)? {
+                            let mut options = Options {
+                                requested,
+                                ..Default::default()
+                            };
+                            self.preamble_commands(
+                                i,
+                                macros,
+                                colors,
+                                packages,
+                                Some(&mut options),
+                            )?;
+                            if !options.requested.is_empty() && !options.processed {
+                                return Err(Error::new(
+                                    t.at,
+                                    format!("package {name} did not process its options"),
+                                ));
+                            }
+                            continue;
+                        }
+                        let opts = requested.join(",");
                         match name {
                             "graphicx" if opts.is_empty() => self.graphics = true,
+                            "booktabs" if opts.is_empty() => self.booktabs = true,
                             "amsmath" if opts.is_empty() => (),
                             "geometry" => self.geometry(&opts, t.at)?,
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),
                             "lmodern" if opts.is_empty() => self.latin_modern = true,
                             "setspace" | "url" | "hyperref" | "pdfpages" | "enumitem"
-                            | "fontawesome5"
-                                if opts.is_empty() => {}
-                            _ if opts.is_empty()
-                                && !names.contains(',')
-                                && i.local_package(name, t.at)? => {}
-                            _ => {
-                                return Err(Error::new(
-                                    t.at,
-                                    format!("unsupported package or options: {name} [{opts}]"),
-                                ))
-                            }
+                            | "fontawesome5" if opts.is_empty() => {}
+                            _ => return Err(Error::new(t.at, format!("unsupported package or options: {name} [{opts}]; place a compatible {name}.sty in the project"))),
                         }
                     }
                 }
@@ -329,8 +429,15 @@ impl Article {
                         }
                     }
                 }
-                "\\newcommand" => {
-                    let name = i.argument()?;
+                cmd @ ("\\newcommand" | "\\providecommand" | "\\renewcommand") => {
+                    i.eat("*");
+                    i.spaces();
+                    let name = if i.peek() == "{" {
+                        i.argument()?
+                    } else {
+                        let token = i.pop()?;
+                        i.text(token).to_owned()
+                    };
                     let count = i.options()?;
                     let count = if count.is_empty() {
                         0
@@ -342,18 +449,24 @@ impl Article {
                             .ok_or_else(|| Error::new(t.at, "invalid parameter count"))?
                     };
                     if !name.strip_prefix('\\').is_some_and(|s| {
-                        !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphabetic())
-                    }) || macros.contains_key(&name)
+                        !s.is_empty()
+                            && s.bytes()
+                                .all(|c| c.is_ascii_alphabetic() || (local.is_some() && c == b'@'))
+                    }) || (cmd == r"\newcommand" && macros.contains_key(&name))
                     {
                         return Err(Error::new(t.at, "invalid or duplicate command name"));
                     }
-                    macros.insert(
-                        name,
-                        Macro {
-                            count,
-                            body: i.group()?,
-                        },
-                    );
+                    let body = i.group()?;
+                    if cmd == r"\providecommand" && macros.contains_key(&name) {
+                        continue;
+                    }
+                    if cmd == r"\renewcommand" && !macros.contains_key(&name) {
+                        return Err(Error::new(
+                            t.at,
+                            format!("cannot renew undefined command {name}"),
+                        ));
+                    }
+                    macros.insert(name, Macro { count, body });
                 }
                 "\\setlist" if i.options()? == "itemize" => {
                     for (k, v) in settings(&i.argument()?, t.at)? {
@@ -375,6 +488,7 @@ impl Article {
                         }
                     }
                 }
+                cmd if macros.contains_key(cmd) => macros[cmd].expand(i, t.at)?,
                 cmd => {
                     return Err(Error::new(
                         t.at,
@@ -382,9 +496,6 @@ impl Article {
                     ))
                 }
             }
-        }
-        if self.width - self.left - self.right < 32. || self.height - self.top - self.bottom < 40. {
-            return Err(i.error("page margins leave insufficient text area"));
         }
         Ok(())
     }

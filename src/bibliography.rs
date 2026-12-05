@@ -1,4 +1,5 @@
 //! Resolve project-local BibTeX databases to numeric citations before layout.
+mod bst;
 mod database;
 use crate::input::{Error, Input, Result};
 use crate::layout::{Block, Glyph, Style};
@@ -6,23 +7,55 @@ use crate::structure::Structure;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub enum Order {
     #[default]
     Plain,
     Unsorted,
+    Custom {
+        path: PathBuf,
+        program: Box<bst::Program>,
+    },
 }
 impl Order {
     pub fn parse(input: &mut Input, at: usize) -> Result<Self> {
         match input.argument()?.trim() {
-            "plain" => Ok(Self::Plain),
-            "unsrt" => Ok(Self::Unsorted),
-            name => Err(Error::new(
-                at,
-                format!("unsupported bibliography style {name}; use plain or unsrt"),
-            )),
+            "plain" if !input.project_has(std::path::Path::new("plain.bst"), at)? => {
+                Ok(Self::Plain)
+            }
+            "unsrt" if !input.project_has(std::path::Path::new("unsrt.bst"), at)? => {
+                Ok(Self::Unsorted)
+            }
+            name => {
+                let mut path = PathBuf::from(name);
+                if path.extension().is_none() {
+                    path.set_extension("bst");
+                }
+                if name.is_empty() || path.extension().is_none_or(|ext| ext != "bst") {
+                    return Err(Error::new(at, "expected a project-local .bst style"));
+                }
+                let (source, start) = input.project_text(&path, at).map_err(|e| {
+                    Error::new(
+                        at,
+                        format!("unsupported bibliography style {name}: {}", e.message),
+                    )
+                })?;
+                Ok(Self::Custom {
+                    program: Box::new(bst::Program::parse(source, start)?),
+                    path,
+                })
+            }
         }
     }
+}
+
+pub enum Formatted {
+    Native(Vec<Block>),
+    Generated {
+        source: String,
+        path: PathBuf,
+        style: Style,
+    },
 }
 
 struct Entry {
@@ -68,7 +101,7 @@ impl Default for Database {
 #[derive(Default)]
 pub struct Bibliography {
     requests: Vec<(String, usize)>,
-    database: Option<(Database, Style)>,
+    database: Option<(Vec<PathBuf>, usize, Style)>,
 }
 
 impl Bibliography {
@@ -79,7 +112,7 @@ impl Bibliography {
         if self.database.is_some() {
             return Err(Error::new(at, "duplicate bibliography declaration"));
         }
-        let mut db = Database::default();
+        let mut paths = Vec::new();
         for name in input.argument()?.split(',').map(str::trim) {
             if name.is_empty() {
                 return Err(Error::new(at, "expected a bibliography database name"));
@@ -91,17 +124,29 @@ impl Bibliography {
             if path.extension().is_none_or(|e| e != "bib") {
                 return Err(Error::new(at, "expected a .bib database"));
             }
-            let (source, start) = input.database(&path, at)?;
-            database::read(source, start, &mut db)?;
+            paths.push(path);
         }
-        self.database = Some((db, style));
+        self.database = Some((paths, at, style));
         Ok(())
     }
 
-    pub fn finish(self, order: Order, structure: &mut Structure) -> Result<Option<Vec<Block>>> {
-        let Some((db, style)) = self.database else {
+    pub fn finish(
+        self,
+        input: &mut Input,
+        order: Order,
+        structure: &mut Structure,
+    ) -> Result<Option<Formatted>> {
+        let Some((paths, at, style)) = self.database else {
             return Ok(None);
         };
+        let mut db = Database::default();
+        if let Order::Custom { program, .. } = &order {
+            db.strings.extend(program.database_strings());
+        }
+        for path in paths {
+            let (source, start) = input.project_text(&path, at)?;
+            database::read(source, start, &mut db)?;
+        }
         let mut selected = Vec::new();
         let mut seen = HashSet::new();
         let mut included_all = false;
@@ -125,6 +170,23 @@ impl Bibliography {
                 }
             }
         }
+        if let Order::Custom { path, program } = order {
+            for key in &selected {
+                let entry = &db.entries[*key];
+                if !entry.field("crossref").is_empty() {
+                    return Err(Error::new(
+                        entry.at,
+                        "inherited bibliography fields (crossref) are unsupported",
+                    ));
+                }
+            }
+            let source = program.render(&db, selected)?;
+            return Ok(Some(Formatted::Generated {
+                source,
+                path,
+                style,
+            }));
+        }
         if matches!(order, Order::Plain) {
             selected.sort_by_cached_key(|&key| db.entries[key].sort_key(key));
         }
@@ -132,11 +194,11 @@ impl Bibliography {
         for (index, key) in selected.into_iter().enumerate() {
             let entry = &db.entries[key];
             let number = index + 1;
-            structure.bibliography_item(key.into(), number, entry.at)?;
+            structure.bibliography_item(key.into(), number.to_string(), entry.at)?;
             blocks.push(Block::Item(Some(format!("[{number}]"))));
             blocks.push(Block::Text(entry.format(style)?));
         }
-        Ok(Some(blocks))
+        Ok(Some(Formatted::Native(blocks)))
     }
 }
 

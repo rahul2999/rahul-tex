@@ -1,5 +1,4 @@
 //! Token positions survive argument substitution so errors still point into the input.
-use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -29,6 +28,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 const SPACE: usize = 0;
 const PARAGRAPH: usize = usize::MAX;
 const GROUP_END: usize = usize::MAX - 2;
+const PACKAGE_END: usize = usize::MAX - 3;
 const CLEAR_PAGE: usize = usize::MAX - 1;
 const INPUT_BUDGET: usize = 4 * 1024 * 1024;
 
@@ -47,7 +47,6 @@ pub(crate) struct Input {
     stack: Vec<Token>,
     text: String,
     sources: Vec<Source>,
-    packages: HashSet<PathBuf>,
     root: PathBuf,
     // Remaining parent tokens at each file entry, used to detect active cycles.
     active: Vec<ActiveFile>,
@@ -63,12 +62,11 @@ impl Input {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."))
             .canonicalize()?;
-        let stack = Self::lex(&text, 0);
+        let stack = Self::lex(&text, 0, false);
         Ok(Self {
             stack,
             root,
             eof: text.len(),
-            packages: HashSet::new(),
             text,
             sources: vec![Source {
                 path: path.to_owned(),
@@ -90,6 +88,13 @@ impl Input {
         let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
         let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
         format!("{}:{line}:{column}: {}", file.path.display(), error.message)
+    }
+
+    pub fn project_has(&self, relative: &Path, at: usize) -> Result<bool> {
+        self.root
+            .join(relative)
+            .try_exists()
+            .map_err(|e| Error::new(at, e.to_string()))
     }
 
     pub fn project_file(&self, path: &Path, at: usize) -> Result<PathBuf> {
@@ -138,26 +143,71 @@ impl Input {
     }
 
     pub fn local_package(&mut self, name: &str, at: usize) -> Result<bool> {
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-        {
-            return Ok(false);
+        if !name.split('/').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
+                && !matches!(part, "." | "..")
+        }) {
+            return Err(Error::new(at, "expected a project-relative package name"));
         }
         let path = PathBuf::from(format!("{name}.sty"));
-        if !self
-            .root
-            .join(&path)
-            .try_exists()
-            .map_err(|e| Error::new(at, e.to_string()))?
-        {
+        if !self.project_has(&path, at)? {
             return Ok(false);
         }
-        if self.packages.insert(path.clone()) {
-            self.load_source(&path, at, false)?;
-        }
+        self.stack.push(Token {
+            at,
+            length: PACKAGE_END,
+        });
+        self.load_source(&path, at, false)?;
         Ok(true)
+    }
+
+    pub fn end_file(&mut self, at: usize) -> Result<()> {
+        let file = self
+            .active
+            .last()
+            .filter(|_| self.active.len() > 1)
+            .ok_or_else(|| Error::new(at, "endinput outside an included file"))?;
+        self.stack.truncate(file.parent_tokens);
+        Ok(())
+    }
+
+    pub fn prepend_option(&mut self, body: &[Token], option: &str, at: usize) -> Result<()> {
+        if !body.iter().any(|t| self.text(*t) == r"\CurrentOption") {
+            return self.prepend(body, at);
+        }
+        if self.sources.len() >= 4096 {
+            return Err(Error::new(at, "input file limit exceeded"));
+        }
+        self.text.push('\n');
+        let start = self.text.len();
+        let file = &self.sources[self.sources.partition_point(|f| f.start <= at) - 1];
+        self.sources.push(Source {
+            path: PathBuf::from(format!("{} (package option)", file.path.display())),
+            start,
+        });
+        self.text.push_str(option);
+        let mut value = Self::lex(option, start, false);
+        value.reverse();
+        for token in body.iter().rev() {
+            if self.text(*token) == r"\CurrentOption" {
+                self.prepend(&value, at)?;
+            } else {
+                self.prepend(std::slice::from_ref(token), at)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn prepend(&mut self, body: &[Token], at: usize) -> Result<()> {
+        self.expansion_budget = self
+            .expansion_budget
+            .checked_sub(body.len())
+            .ok_or_else(|| Error::new(at, "expansion limit exceeded"))?;
+        self.stack.extend(body.iter().rev());
+        Ok(())
     }
 
     fn load_source(&mut self, path: &Path, at: usize, chapter_include: bool) -> Result<()> {
@@ -183,11 +233,27 @@ impl Input {
                 length: CLEAR_PAGE,
             });
         }
-        self.stack.extend(Self::lex(&self.text[start..], start));
+        self.stack.extend(Self::lex(
+            &self.text[start..],
+            start,
+            path.extension().is_some_and(|ext| ext == "sty"),
+        ));
         Ok(())
     }
 
-    pub fn database(&mut self, path: &Path, at: usize) -> Result<(&str, usize)> {
+    pub fn generated_bibliography(&mut self, path: &Path, source: &str) {
+        self.text.push('\n');
+        let start = self.text.len();
+        self.sources.push(Source {
+            path: PathBuf::from(format!("{} (generated bibliography)", path.display())),
+            start,
+        });
+        self.text.push_str(source);
+        self.eof = self.text.len();
+        self.stack.extend(Self::lex(source, start, false));
+    }
+
+    pub fn project_text(&mut self, path: &Path, at: usize) -> Result<(&str, usize)> {
         let resolved = self.project_file(path, at)?;
         let start = self.read_source(&resolved, at)?;
         Ok((&self.text[start..], start))
@@ -222,7 +288,8 @@ impl Input {
         Ok(start)
     }
 
-    fn lex(source: &str, base: usize) -> Vec<Token> {
+    fn lex(source: &str, base: usize, package: bool) -> Vec<Token> {
+        let letter = |c: char| c.is_ascii_alphabetic() || (package && c == '@');
         let mut tokens: Vec<Token> = Vec::new();
         let mut chars = source.char_indices().peekable();
         let mut newlines = 0;
@@ -254,8 +321,8 @@ impl Input {
             }
             newlines = 0;
             if c == '\\' {
-                if chars.peek().is_some_and(|(_, c)| c.is_ascii_alphabetic()) {
-                    while chars.next_if(|(_, c)| c.is_ascii_alphabetic()).is_some() {}
+                if chars.peek().is_some_and(|(_, c)| letter(*c)) {
+                    while chars.next_if(|(_, c)| letter(*c)).is_some() {}
                 } else {
                     chars.next();
                 }
@@ -274,6 +341,7 @@ impl Input {
             SPACE => " ",
             PARAGRAPH => "\n\n",
             GROUP_END => "}",
+            PACKAGE_END => "\0endpackage",
             CLEAR_PAGE => r"\clearpage",
             len => &self.text[token.at..token.at + len],
         }
@@ -281,8 +349,11 @@ impl Input {
     pub fn peek(&self) -> &str {
         self.stack.last().map_or("", |&t| self.text(t))
     }
+    pub fn position(&self) -> usize {
+        self.stack.last().map_or(self.eof, |t| t.at)
+    }
     pub fn error(&self, msg: impl Into<String>) -> Error {
-        Error::new(self.stack.last().map_or(self.eof, |t| t.at), msg)
+        Error::new(self.position(), msg)
     }
     pub fn pop(&mut self) -> Result<Token> {
         while self.active.len() > 1 && self.active.last().unwrap().parent_tokens >= self.stack.len()

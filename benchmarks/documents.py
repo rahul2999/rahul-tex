@@ -21,6 +21,9 @@ PAGES = {
                   "The inline correction", "decreases with sample size.", "Equation (1)",
                   "References", "[1]", "Dana Avery.", "Station calibration.", "Coastal Methods",
                   "[2]", "Mira Zhou.", "Reading the tide.", "Harbor Press, 2022."]],
+    "matrix": [["Coastal methods", "The response matrix", "Station", "Depth", "North", "12", "South", "16", "calibration follows [R2020, R2022].",
+                "References", "[R2022]", "Reading the tide", "(2022). Harbor Press.",
+                "[R2020]", "Station calibration.", "Coastal Methods (2020)."]],
     "report": [["Chapter 1", "Water levels", "See section 1.1."],
                ["1.1 Results", "The reading at West pier was stable."]],
     "book": [["Chapter 1", "First crossing", "The ferry sailed."], [],
@@ -51,14 +54,18 @@ def normalize(text):
     return "".join(unicodedata.normalize("NFKC", text).split())
 
 
-def verify_equations(work, pdf):
+def word_positions(work, pdf):
     xml = ElementTree.fromstring(run(["pdftotext", "-bbox", pdf, "-"], work))
     positions = {}
     for word in xml.iterfind(".//{*}word"):
         x = (float(word.get("xMin")) + float(word.get("xMax"))) / 2
         y = (float(word.get("yMin")) + float(word.get("yMax"))) / 2
         positions.setdefault(word.text, []).append((x, y))
+    return positions
 
+
+def verify_equations(work, pdf):
+    positions = word_positions(work, pdf)
     signs = sorted(positions.get("=", []), key=lambda point: point[1])
     if len(signs) != 2 or abs(signs[0][0] - signs[1][0]) > 0.5:
         raise ValueError("expected two rows aligned at the equals sign")
@@ -74,6 +81,25 @@ def verify_equations(work, pdf):
             raise ValueError(f"fraction in equation {row} is not vertically stacked")
     if "√" not in positions:
         raise ValueError("missing square root")
+
+
+def verify_matrix(work, pdf):
+    positions = word_positions(work, pdf)
+
+    def one(word):
+        points = positions.get(word, [])
+        if len(points) != 1:
+            raise ValueError(f"expected exactly one matrix token {word!r}")
+        return points[0]
+
+    (ax, ay), (bx, by), (cx, cy), (dx, dy) = map(one, "abcd")
+    if max(abs(ax-cx), abs(bx-dx), abs(ay-by), abs(cy-dy)) > 1 or bx <= ax or cy <= ay:
+        raise ValueError("matrix cells do not form two aligned rows and columns")
+    for degree, operand in [("3", "x"), ("n" if "n" in positions else "n+1", "w")]:
+        ix, iy = one(degree)
+        x, y = one(operand)
+        if ix >= x or iy >= y:
+            raise ValueError(f"root degree {degree} must be above and left of {operand}")
 
 
 def verify(work, case):
@@ -92,6 +118,8 @@ def verify(work, case):
         verify_equations(work, pdf)
         if normalize("Unused record") in normalize(raw):
             raise ValueError("uncited bibliography entry was printed")
+    if case == "matrix":
+        verify_matrix(work, pdf)
     if case == "slides":
         info = run(["pdfinfo", pdf], work)
         size = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+) pts", info, re.M)
@@ -113,14 +141,14 @@ def check(engine, case, binary):
         shutil.copyfile(FIXTURES / f"{case}.tex", work / "main.tex")
         if case == "template":
             shutil.copyfile(FIXTURES / "field-notes.sty", work / "field-notes.sty")
-        if case in ("report", "graphics", "research"):
+        if case in ("report", "graphics", "research", "matrix"):
             shutil.copytree(FIXTURES / "parts", work / "parts")
         if engine == "rahul-tex":
             run([binary, "build", "main.tex"], work)
         elif engine == "pdflatex":
             args = [engine, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "main.tex"]
             run(args, work)
-            if case == "research":
+            if case in ("research", "matrix"):
                 run(["bibtex", "main"], work)
                 run(args, work)
             run(args, work)  # Resolve forward references and citations.

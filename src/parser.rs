@@ -47,6 +47,7 @@ struct Parser<'a> {
     structure: crate::structure::Structure,
     enumerations: Vec<usize>,
     bibliography_item: usize,
+    generated_bibliography: bool,
     bib: crate::bibliography::Bibliography,
     macros: HashMap<String, Macro>,
 }
@@ -148,6 +149,7 @@ impl Parser<'_> {
             });
             "Bibliography"
         } else {
+            flow.block(Block::Gap(0.65 * style.size));
             "References"
         };
         let heading_style = Style {
@@ -175,9 +177,61 @@ impl Parser<'_> {
         let mut cells = Vec::new();
         loop {
             self.input.spaces();
-            if cells.is_empty() && self.input.eat(r"\hline") {
-                rows.push(TableRow::Rule);
-                continue;
+            if cells.is_empty() {
+                let cmd = self.input.peek();
+                if cmd == r"\hline" {
+                    self.input.pop()?;
+                    rows.push(TableRow::Rule {
+                        before: 0.,
+                        thickness: 0.4,
+                        after: 0.,
+                    });
+                    continue;
+                }
+                if self.article.booktabs
+                    && matches!(
+                        cmd,
+                        r"\toprule" | r"\midrule" | r"\bottomrule" | r"\addlinespace"
+                    )
+                {
+                    let token = self.input.pop()?;
+                    let opt = self.input.options()?;
+                    let cmd = self.input.text(token);
+                    let default = match cmd {
+                        r"\addlinespace" => 0.5,
+                        r"\midrule" => 0.05,
+                        _ => 0.08,
+                    } * style.size;
+                    let length = if opt.is_empty() {
+                        default
+                    } else {
+                        dimension(&opt, style.size, token.at)?
+                    };
+                    if length < 0. {
+                        return Err(Error::new(
+                            token.at,
+                            "expected nonnegative rule width or spacing",
+                        ));
+                    }
+                    rows.push(if cmd == r"\addlinespace" {
+                        TableRow::Gap(length)
+                    } else {
+                        TableRow::Rule {
+                            before: if cmd == r"\toprule" {
+                                0.
+                            } else {
+                                0.17 * style.size
+                            },
+                            thickness: length,
+                            after: if cmd == r"\bottomrule" {
+                                0.
+                            } else {
+                                0.28 * style.size
+                            },
+                        }
+                    });
+                    continue;
+                }
             }
             let mut cell = Flow::default();
             let previous = self.structure.current.clone();
@@ -244,6 +298,7 @@ impl Parser<'_> {
                     flow.block(Block::PageBreak { recto: false });
                     self.input.input_file(t.at, true)?;
                 }
+                "~" => flow.text.push(Glyph::new('\u{a0}', style)),
                 "\\hfill" => flow.text.push(Glyph::new('\t', style)),
                 "\\vspace" => flow.block(Block::Gap(dimension(
                     &self.input.argument()?,
@@ -377,7 +432,7 @@ impl Parser<'_> {
                 r"\bibliographystyle" => {
                     self.article.bib_order = crate::bibliography::Order::parse(self.input, t.at)?
                 }
-                r"\bibliography" => {
+                r"\bibliography" if !self.generated_bibliography => {
                     self.bib.load(self.input, t.at, style)?;
                     self.bibliography_heading(flow, style);
                     flow.block(Block::Bibliography);
@@ -415,12 +470,28 @@ impl Parser<'_> {
                     }
                     flow.text.push(Glyph::new(']', style));
                 }
+                r"\newblock" if end == "thebibliography" => {
+                    if !flow.text.last().is_some_and(|g| g.c == ' ') {
+                        flow.space(style);
+                    }
+                }
                 r"\bibitem" if end == "thebibliography" => {
+                    let label = self.input.options()?;
+                    if !label
+                        .bytes()
+                        .all(|b| (b' '..=b'~').contains(&b) && !b"\\{}$^_#&%".contains(&b))
+                    {
+                        return Err(Error::new(t.at, "expected a plain-text bibliography label"));
+                    }
                     let key = self.input.argument()?;
                     self.bibliography_item += 1;
-                    self.structure
-                        .bibliography_item(key, self.bibliography_item, t.at)?;
-                    flow.block(Block::Item(Some(format!("[{}]", self.bibliography_item))));
+                    let label = if label.is_empty() {
+                        self.bibliography_item.to_string()
+                    } else {
+                        label
+                    };
+                    self.structure.bibliography_item(key, label.clone(), t.at)?;
+                    flow.block(Block::Item(Some(format!("[{label}]"))));
                 }
                 r"\newpage" | r"\clearpage" => flow.block(Block::PageBreak { recto: false }),
                 r"\textbf" | r"\textit" | r"\emph" | r"\texttt" => {
@@ -438,6 +509,20 @@ impl Parser<'_> {
                 }
                 "\\Large" | "\\LARGE" | "\\small" | "\\normalsize" => {
                     style.size = self.article.font_size(self.input.text(t));
+                    self.input.eat(" ");
+                }
+                "\\itshape" | "\\em" => {
+                    style.face = if self.input.text(t) == r"\em"
+                        && matches!(style.face, Face::Italic | Face::BoldItalic)
+                    {
+                        if style.face == Face::BoldItalic {
+                            Face::Bold
+                        } else {
+                            Face::Roman
+                        }
+                    } else {
+                        style.face.italic()
+                    };
                     self.input.eat(" ");
                 }
                 "\\bfseries" => {
@@ -608,14 +693,7 @@ impl Parser<'_> {
                     };
                     flow.block(Block::Item(label));
                 }
-                s if self.macros.contains_key(s) => {
-                    let m = &self.macros[s];
-                    let mut args = Vec::new();
-                    for _ in 0..m.count {
-                        args.push(self.input.group()?);
-                    }
-                    self.input.expand(&m.body, &args, t.at)?;
-                }
+                s if self.macros.contains_key(s) => self.macros[s].expand(self.input, t.at)?,
                 "\\%" | "\\$" | "\\#" | "\\&" | "\\_" | "\\{" | "\\}" => flow
                     .text
                     .push(Glyph::new(self.input.text(t).as_bytes()[1] as char, style)),
@@ -645,6 +723,7 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         structure: Default::default(),
         enumerations: Vec::new(),
         bibliography_item: 0,
+        generated_bibliography: false,
         bib: Default::default(),
         macros: HashMap::new(),
     };
@@ -662,7 +741,50 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         return Err(p.input.error("unexpected input after document"));
     }
     flow.flush();
-    let entries = p.bib.finish(p.article.bib_order, &mut p.structure)?;
+    let bib = std::mem::take(&mut p.bib);
+    let order = std::mem::take(&mut p.article.bib_order);
+    let entries = match bib.finish(p.input, order, &mut p.structure)? {
+        None => None,
+        Some(crate::bibliography::Formatted::Native(blocks)) => Some(blocks),
+        Some(crate::bibliography::Formatted::Generated {
+            source,
+            path,
+            style,
+        }) => {
+            p.input.generated_bibliography(&path, &source);
+            p.input.spaces();
+            let at = p.input.position();
+            p.input.expect(r"\begin")?;
+            if p.input.argument()? != "thebibliography" {
+                return Err(Error::new(
+                    at,
+                    "style output must begin with thebibliography",
+                ));
+            }
+            p.input.group()?;
+            let mut document = std::mem::take(&mut p.structure);
+            let mut items = Flow::default();
+            p.generated_bibliography = true;
+            p.bibliography_item = 0;
+            p.nested(&mut items, style, "thebibliography", 0)?;
+            p.input.spaces();
+            if !p.input.peek().is_empty() {
+                return Err(p
+                    .input
+                    .error("unexpected content after generated bibliography"));
+            }
+            items.flush();
+            // Resolve references inside the generated list independently of the main document.
+            let generated = std::mem::take(&mut p.structure);
+            let citations = generated.citation_labels();
+            generated.resolve(&mut items.blocks, None)?;
+            for (key, label) in citations {
+                document.bibliography_item(key, label, at)?;
+            }
+            p.structure = document;
+            Some(items.blocks)
+        }
+    };
     p.structure.resolve(&mut flow.blocks, entries)?;
     p.article.blocks = flow.blocks;
     Ok(p.article)
