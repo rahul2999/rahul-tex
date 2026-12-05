@@ -1,0 +1,38 @@
+\documentclass[11pt]{article}
+\usepackage{lmodern,graphicx}
+\usepackage[a5paper,margin=18mm]{geometry}
+\graphicspath{{parts/}}
+\pagestyle{plain}
+\begin{document}
+\section*{Station plan}
+The signal key shows the order of the panels along the pier. Read the first row from left to right.
+\begin{center}
+\includegraphics[width=90pt,height=60pt]{signal}
+\end{center}
+The blue panel marks the starting point.
+
+\newgeometry{left=36mm,right=12mm,top=25mm,bottom=22mm}
+\savegeometry{plate}
+\section*{Quarter turn}
+At the east gate, the crew mounted the board vertically. The blue corner now sits at the lower left.
+\begin{center}
+\includegraphics[width=90pt,height=60pt,angle=90]{signal}
+\end{center}
+The image turns counterclockwise by ninety degrees.
+
+\restoregeometry
+\section*{Oblique view}
+The survey photograph shows the board tilted clockwise. The diagram rotates about its center.
+\begin{center}
+\rotatebox[origin=c]{-30}{\includegraphics[width=90pt,height=60pt]{signal}}
+\end{center}
+The original page margins are back in effect.
+
+\loadgeometry{plate}
+\section*{Side entrance}
+The crew used the saved plate layout for the final station. Here the board turns clockwise and scales to fit the label.
+\begin{center}
+\includegraphics[angle=-90,width=45pt]{signal}
+\end{center}
+The blue corner now sits at the upper right.
+\end{document}

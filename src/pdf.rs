@@ -81,12 +81,18 @@ fn content(page: &Page) -> String {
                 )
                 .unwrap();
             }
-            Mark::Image { id, width, height } => {
-                writeln!(
-                    stream,
-                    "q {width:.3} 0 0 {height:.3} {x:.3} {y:.3} cm /Im{id} Do Q"
-                )
-                .unwrap();
+            Mark::Image { id, placement } => {
+                let [a, b, c, d, e, f] = placement.matrix;
+                let (x, y) = (x + e, y + f);
+                if b == 0. && c == 0. {
+                    writeln!(stream, "q {a:.3} 0 0 {d:.3} {x:.3} {y:.3} cm /Im{id} Do Q").unwrap();
+                } else {
+                    writeln!(
+                        stream,
+                        "q {a:.3} {b:.3} {c:.3} {d:.3} {x:.3} {y:.3} cm /Im{id} Do Q"
+                    )
+                    .unwrap();
+                }
             }
             Mark::Rule {
                 width, thickness, ..
@@ -331,8 +337,8 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         "<< /Type /Pages /Kids [{kids}] /Count {} /MediaBox [0 0 {:.3} {:.3}] \
          /Resources << /Font << {resources} >>{images} >> >>",
         pages.len(),
-        a.width,
-        a.height
+        a.page.width,
+        a.page.height
     )
     .into_bytes();
     let credits = if uses_icons {

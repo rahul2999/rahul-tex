@@ -47,6 +47,8 @@ struct Parser<'a> {
     structure: crate::structure::Structure,
     enumerations: Vec<usize>,
     bibliography_item: usize,
+    current_geometry: Option<crate::article::Geometry>,
+    saved_geometry: HashMap<String, crate::article::Geometry>,
     generated_bibliography: bool,
     bib: crate::bibliography::Bibliography,
     macros: HashMap<String, Macro>,
@@ -444,6 +446,38 @@ impl Parser<'_> {
                     }
                     flow.block(Block::Rule(height, style.color));
                 }
+                r"\rotatebox" if self.article.graphics => {
+                    if flow.text.iter().any(|g| g.c != ' ') {
+                        return Err(Error::new(t.at, "image needs a separate paragraph"));
+                    }
+                    let opts = self.input.options()?;
+                    let mut origin = crate::graphics::Origin::BASELINE_LEFT;
+                    for opt in opts.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                        match opt.split_once('=') {
+                            Some((key, val)) if key.trim() == "origin" => {
+                                origin = crate::graphics::Origin::parse(val, t.at)?
+                            }
+                            _ => {
+                                return Err(Error::new(
+                                    t.at,
+                                    format!("unsupported rotatebox option {opt}"),
+                                ))
+                            }
+                        }
+                    }
+                    let angle = self.input.argument()?;
+                    let mut inner = Flow::default();
+                    self.group(&mut inner, style, depth)?;
+                    inner.flush();
+                    if inner.blocks.len() != 1 {
+                        return Err(Error::new(t.at, "rotatebox requires a single PNG graphic"));
+                    }
+                    let Some(Block::Image(id, mut size)) = inner.blocks.pop() else {
+                        return Err(Error::new(t.at, "rotatebox requires a single PNG graphic"));
+                    };
+                    size.rotate(&angle, origin, t.at)?;
+                    flow.block(Block::Image(id, size));
+                }
                 r"\includegraphics" if self.article.graphics => {
                     if flow.text.iter().any(|g| g.c != ' ') {
                         return Err(Error::new(t.at, "image needs a separate paragraph"));
@@ -617,6 +651,42 @@ impl Parser<'_> {
                     };
                     self.structure.bibliography_item(key, label.clone(), t.at)?;
                     flow.block(Block::Item(Some(format!("[{label}]")), style.color));
+                }
+                cmd @ (r"\newgeometry" | r"\restoregeometry" | r"\savegeometry"
+                | r"\loadgeometry")
+                    if self.article.geometry_loaded =>
+                {
+                    if end != "document" {
+                        return Err(Error::new(
+                            t.at,
+                            "page geometry commands require document-level content",
+                        ));
+                    }
+                    let preamble = self.article.page;
+                    let layout = match cmd {
+                        r"\newgeometry" => preamble.new_layout(
+                            &self.input.argument()?,
+                            self.article.size,
+                            self.article.two_sided,
+                            t.at,
+                        )?,
+                        r"\restoregeometry" => preamble,
+                        r"\savegeometry" => {
+                            self.saved_geometry.insert(
+                                self.input.argument()?,
+                                self.current_geometry.unwrap_or(preamble),
+                            );
+                            continue;
+                        }
+                        _ => {
+                            let name = self.input.argument()?;
+                            *self.saved_geometry.get(&name).ok_or_else(|| {
+                                Error::new(t.at, format!("unknown saved geometry {name}"))
+                            })?
+                        }
+                    };
+                    self.current_geometry = Some(layout);
+                    flow.block(Block::Geometry(layout));
                 }
                 r"\newpage" | r"\clearpage" => flow.block(Block::PageBreak { recto: false }),
                 r"\textbf" | r"\textit" | r"\emph" | r"\texttt" => {
@@ -870,6 +940,8 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         structure: Default::default(),
         enumerations: Vec::new(),
         bibliography_item: 0,
+        current_geometry: None,
+        saved_geometry: HashMap::new(),
         generated_bibliography: false,
         bib: Default::default(),
         macros: HashMap::new(),

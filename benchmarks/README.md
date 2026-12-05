@@ -4,7 +4,7 @@ These measurements cover the time from starting a compiler process to receiving 
 
 ## Document support build
 
-On December 5, 2026, the document support build passed the ten [shared document checks](../docs/compatibility.md) alongside pdfLaTeX and Tectonic on macOS arm64. The current suite checks thirteen sources and uses BibTeX for the two pdfLaTeX fixtures that read databases. Run it with the release CLI, the reference engines, BibTeX and Poppler on `PATH`. The package fixture uses `pdftohtml -xml` to check text colors and `pdfimages -list` to check scaled image size. pdfLaTeX needs the document classes and packages used by the fixtures, including Beamer and booktabs. Tectonic needs a locally primed bundle containing the same resources. The runner uses cached resources and waits for cross-references to resolve.
+On December 5, 2026, the document support build passed the ten [shared document checks](../docs/compatibility.md) alongside pdfLaTeX and Tectonic on macOS arm64. The current suite checks fourteen sources and uses BibTeX for the two pdfLaTeX fixtures that read databases. Run it with the release CLI, the reference engines, BibTeX and Poppler on `PATH`. The package fixture uses `pdftohtml -xml` to check text colors and `pdfimages -list` to check scaled image size. The four-page signal plate fixture uses `pdftoppm` to verify the orientation, size and color of the printed panels across layout changes. pdfLaTeX needs the document classes and packages used by the fixtures, including Beamer and booktabs. Tectonic needs a locally primed bundle containing the same resources. The runner uses cached resources and waits for cross-references to resolve.
 
 ```sh
 python3 benchmarks/documents.py
