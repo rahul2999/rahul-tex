@@ -62,6 +62,30 @@ fn both_examples_compile_to_the_same_pdf_without_external_commands() {
     assert_eq!(bytes, fs::read(project.0.join("other.pdf")).unwrap());
     assert!(bytes.starts_with(b"%PDF-1.4"));
     let pdf = inspect_pdf(&bytes);
+    let mut producer = format!("Rahul TeX {}", env!("CARGO_PKG_VERSION"));
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    if env!("CARGO_PKG_VERSION_PRE")
+        .split('.')
+        .any(|id| id == "dev")
+        && checkout.join(".git").exists()
+    {
+        if let Ok(git) = Command::new("git")
+            .current_dir(checkout)
+            .args(["rev-parse", "--verify", "HEAD^{commit}"])
+            .output()
+        {
+            if git.status.success() {
+                producer.push_str(&format!(
+                    " git {}",
+                    String::from_utf8(git.stdout).unwrap().trim_end()
+                ));
+            }
+        }
+    }
+    assert!(
+        pdf.contains(&format!("/Producer ({producer})")),
+        "expected {producer}"
+    );
     assert!(pdf.contains("(Hello, Rahul TeX) Tj"));
     assert!(pdf.contains("(.rv) Tj"));
     assert!(pdf.contains("(2) Tj"));
@@ -2005,6 +2029,107 @@ fn author_year_citations_decode_bibliography_accents() {
     assert!(pdf.contains("Vale, 2021b"));
     assert!(pdf.contains("Branch angles"));
     assert!(pdf.contains(r"Ren\351"));
+}
+
+#[test]
+fn build_and_check_enforce_the_project_pin_for_both_formats() {
+    let project = Project::new();
+    let edition = project.0.join("edition");
+    fs::create_dir(&edition).unwrap();
+    fs::write(project.0.join(".git"), "repository boundary").unwrap();
+    let pin = project.0.join(".rahul-tex-version");
+    let version = env!("CARGO_PKG_VERSION");
+    for ext in ["tex", "rv"] {
+        let main = edition.join(format!("report.{ext}"));
+        let pdf = main.with_extension("pdf");
+        fs::write(&main, TEX).unwrap();
+        let run = |command: &str, args: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+                .env("PATH", "")
+                .arg(command)
+                .args(args)
+                .arg(&main)
+                .output()
+                .unwrap()
+        };
+        fs::write(&pin, format!("\u{feff}{version}\r\n")).unwrap();
+        assert!(run("build", &[]).status.success());
+        let good = fs::read(&pdf).unwrap();
+        let checked = run("check", &["--json"]);
+        assert!(checked.status.success());
+        assert!(String::from_utf8(checked.stdout)
+            .unwrap()
+            .contains(".rahul-tex-version"));
+        fs::write(&pin, "999.0.0").unwrap();
+        for cmd in ["build", "check"] {
+            let result = run(cmd, &["--json"]);
+            assert_eq!(result.status.code(), Some(1));
+            assert!(result.stderr.is_empty());
+            let json = String::from_utf8(result.stdout).unwrap();
+            for field in [
+                r#""ok":false"#,
+                r#""pdf":null"#,
+                r#""category":"version""#,
+                r#""line":1,"column":1"#,
+                ".rahul-tex-version",
+                "999.0.0",
+                version,
+            ] {
+                assert!(json.contains(field), "{json}");
+            }
+            let plain = run(cmd, &[]);
+            assert_eq!(plain.status.code(), Some(1));
+            assert!(String::from_utf8(plain.stderr)
+                .unwrap()
+                .contains(".rahul-tex-version:1:1:"));
+            assert_eq!(fs::read(&pdf).unwrap(), good);
+        }
+        // An explicit root bounds discovery. A nearer pin wins inside a larger project.
+        assert!(run("check", &["--project-root", edition.to_str().unwrap()])
+            .status
+            .success());
+        let nearer = edition.join(".rahul-tex-version");
+        fs::write(&nearer, version).unwrap();
+        assert!(
+            run("check", &["--project-root", project.0.to_str().unwrap()])
+                .status
+                .success()
+        );
+        fs::remove_file(&nearer).unwrap();
+    }
+}
+
+#[test]
+fn version_lookup_stops_at_git_and_reports_invalid_pins() {
+    let project = Project::new();
+    fs::write(project.0.join(".rahul-tex-version"), "999.0.0").unwrap();
+    let nested = project.0.join("nested");
+    fs::create_dir(&nested).unwrap();
+    fs::create_dir(nested.join(".git")).unwrap();
+    let main = nested.join("main.rv");
+    fs::write(&main, RV).unwrap();
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+            .arg("check")
+            .arg(&main)
+            .output()
+            .unwrap()
+    };
+    assert!(check().status.success());
+    let pin = nested.join(".rahul-tex-version");
+    for bad in [b"".as_slice(), b"1.0.0\n2.0.0", b"^0.1.0", &[0xff]] {
+        fs::write(&pin, bad).unwrap();
+        let result = check();
+        assert_eq!(result.status.code(), Some(1));
+        assert!(String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("one exact Rahul TeX version"));
+    }
+    fs::write(&pin, vec![b' '; 4097]).unwrap();
+    assert_eq!(check().status.code(), Some(1));
+    fs::remove_file(&pin).unwrap();
+    fs::create_dir(pin).unwrap();
+    assert_eq!(check().status.code(), Some(1));
 }
 
 #[test]

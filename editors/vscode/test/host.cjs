@@ -43,6 +43,27 @@ exports.run = async () => {
   const first = await fs.readFile(pdf);
   assert.ok(first.toString('ascii', 0, 5) === '%PDF-');
 
+  const pin = Uri.file(path.join(root, '.rahul-tex-version'));
+  const cliVersion = execFileSync(process.env.RAHUL_TEX_HOST_TEST_CLI, ['--version'], { encoding: 'utf8' })
+    .trim().replace(/^rahul-tex /, '');
+  await fs.writeFile(pin.fsPath, '999.0.0\n');
+  for (const command of ['rahulTex.check', 'rahulTex.buildPreview']) {
+    await commands.executeCommand(command, main);
+    const [diagnostic] = languages.getDiagnostics(pin);
+    assert.equal(diagnostic?.code, 'version');
+    assert.ok(diagnostic.message.includes('999.0.0') && diagnostic.message.includes(cliVersion));
+    assert.equal(diagnostic.range.start.line, 0);
+    assert.deepEqual(await fs.readFile(pdf), first);
+    assert.equal(previewTabs().length, 1);
+  }
+  const pinDoc = await workspace.openTextDocument(pin);
+  const pinEditor = await window.showTextDocument(pinDoc, vscode.ViewColumn.One);
+  await pinEditor.edit(e => e.replace(pinDoc.lineAt(0).range, cliVersion));
+  await pinDoc.save();
+  await until(() => languages.getDiagnostics(pin).length === 0, 'version pin correction');
+  await commands.executeCommand('rahulTex.check', main);
+  assert.equal(languages.getDiagnostics(pin).length, 0);
+
   const chapter = await workspace.openTextDocument(child);
   assert.equal(chapter.languageId, 'latex');
   const editor = await window.showTextDocument(chapter, vscode.ViewColumn.One);

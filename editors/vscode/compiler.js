@@ -5,6 +5,8 @@ const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const path = require('node:path');
 
+const isVersionPin = file => path.basename(file) === '.rahul-tex-version';
+
 function within(folder, file) {
   const relative = path.relative(folder, file);
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
@@ -18,6 +20,10 @@ function workspacePath(state, file) {
   const root = path.toNamespacedPath(state.canonicalRoot);
   const target = path.toNamespacedPath(file);
   if (within(root, target)) return path.join(state.root, path.relative(root, target));
+  // A loose document can inherit a pin above its directory. Only accept that named ancestor.
+  if (!state.workspaceRoot && isVersionPin(file) && within(path.dirname(target), root)) {
+    return path.resolve(state.canonicalRoot, path.relative(root, target));
+  }
   return undefined;
 }
 
@@ -41,9 +47,11 @@ async function executable(setting) {
 async function runCompiler(kind, main, root, setting, signal) {
   const program = await executable(setting);
   signal.throwIfAborted();
-  const args = [kind, '--json', '--project-root', root, '--', main];
+  const args = [kind, '--json'];
+  if (root) args.push('--project-root', root);
+  args.push('--', main);
   return new Promise((resolve, reject) => {
-    execFile(program, args, { cwd: root, signal, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(program, args, { cwd: root ?? path.dirname(main), signal, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       if (signal.aborted) return reject(signal.reason);
       if (error && error.code !== 1) {
         if (error.code === 'ENOENT' || error.code === 'EACCES') {
@@ -74,4 +82,4 @@ function characterOffset(line, column) {
   return offset;
 }
 
-module.exports = { CliSetupError, runCompiler, characterOffset, within, workspacePath };
+module.exports = { CliSetupError, runCompiler, characterOffset, within, workspacePath, isVersionPin };

@@ -4,10 +4,10 @@ const vscode = require('vscode');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { scan, MAX_CHARS } = require('./lint');
-const { within, workspacePath, characterOffset, runCompiler, CliSetupError } = require('./compiler');
+const { within, workspacePath, characterOffset, runCompiler, CliSetupError, isVersionPin } = require('./compiler');
 
 const sourceFile = name => /\.(tex|rv)$/i.test(name);
-const inputFile = name => /\.(tex|rv|sty|cls|bib|bst)$/i.test(name);
+const inputFile = name => isVersionPin(name) || /\.(tex|rv|sty|cls|bib|bst)$/i.test(name);
 const config = uri => vscode.workspace.getConfiguration('rahulTex', uri);
 const folderOf = uri => vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
 const debounceMs = 180;
@@ -90,7 +90,8 @@ function activate(context) {
 
   function project(main, uri) {
     if (!projects.has(main)) {
-      projects.set(main, { main, root: folderOf(uri) || path.dirname(main),
+      const workspaceRoot = folderOf(uri);
+      projects.set(main, { main, workspaceRoot, root: workspaceRoot ?? path.dirname(main),
         diagnostics: languages.createDiagnosticCollection(), inputs: new Set([main]), stale: false, revision: 0 });
     }
     return projects.get(main);
@@ -160,7 +161,8 @@ function activate(context) {
   }
 
   async function saveInputs(doc, state) {
-    const dirty = workspace.textDocuments.filter(d => d.isDirty && d.uri.scheme === 'file' && inputFile(d.fileName) && within(state.root, d.fileName));
+    const dirty = workspace.textDocuments.filter(d => d.isDirty && d.uri.scheme === 'file' && inputFile(d.fileName) &&
+      (within(state.root, d.fileName) || state.inputs.has(d.fileName)));
     const others = dirty.filter(d => d !== doc && d.fileName !== state.main);
     if (others.length) {
       const choice = await window.showWarningMessage('Save ' + others.length + ' other edited TeX project input(s) before compiling?', { modal: true }, 'Save Inputs');
@@ -200,6 +202,17 @@ function activate(context) {
 
   async function saved(doc) {
     if (!workspace.isTrusted || doc.uri.scheme !== 'file' || !inputFile(doc.fileName)) return;
+    if (isVersionPin(doc.fileName)) {
+      // A newly created pin is not yet in the compiler's list of known inputs.
+      for (const state of projects.values()) {
+        const applies = state.inputs.has(doc.fileName) ||
+          (within(path.dirname(doc.fileName), state.main) && (!state.workspaceRoot || within(state.workspaceRoot, doc.fileName)));
+        if (applies && saveAction(state)) {
+          scheduleSave(state);
+        }
+      }
+      return;
+    }
     const targets = new Set();
     for (const state of projects.values()) {
       if (state.inputs.has(doc.fileName) && state.preview && config(Uri.file(state.main)).get('rebuildPreviewOnSave')) {
@@ -262,7 +275,8 @@ function activate(context) {
     const revision = state.revision;
     try {
       state.canonicalRoot ??= await fs.realpath(state.root);
-      const result = await runCompiler(kind, main, state.root, config(Uri.file(main)).get('executablePath'), signal);
+      const uri = Uri.file(main);
+      const result = await runCompiler(kind, main, state.workspaceRoot, config(uri).get('executablePath'), signal);
       if (signal.aborted) return;
       const inputs = result.inputs.map(file => workspacePath(state, file)).filter(Boolean);
       if (result.ok) state.inputs = new Set([main, ...inputs]);
@@ -282,9 +296,13 @@ function activate(context) {
       } else if (!result.ok) {
         state.stale = true;
         if (manual) {
-          const message = 'Rahul TeX found an error.' + (state.preview ? ' The preview shows the last successful build.' : '');
-          window.showWarningMessage(message, 'Show Problems').then(choice => {
-            if (choice) commands.executeCommand('workbench.actions.view.problems');
+          const pin = result.diagnostics.find(entry => entry.category === 'version');
+          const message = (pin?.message ?? 'Rahul TeX found an error.') +
+            (state.preview ? ' The preview shows the last successful build.' : '');
+          const actions = pin ? ['Show Problems', 'Configure CLI'] : ['Show Problems'];
+          window.showWarningMessage(message, ...actions).then(choice => {
+            if (choice === 'Show Problems') commands.executeCommand('workbench.actions.view.problems');
+            if (choice === 'Configure CLI') commands.executeCommand('workbench.action.openSettings', 'rahulTex.executablePath');
           });
         }
       } else if (manual) {
