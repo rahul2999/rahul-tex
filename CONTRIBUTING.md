@@ -1,9 +1,23 @@
 # Contributing to Rahul TeX
 
-For bugs, include your operating system and version, the Rahul TeX version or commit, and steps to reproduce the problem. For extension issues, also include the VS Code and extension versions. For compilation problems, a small `.tex` or `.rv` example and the relevant compiler output are helpful. Use the [security policy](SECURITY.md) for private vulnerability reports.
+Report ordinary problems in [GitHub Issues](https://github.com/rahul2999/rahul-tex/issues). Include the output of `rahul-tex --version`, your operating system, a small synthetic source, the command you ran, and the expected and observed results. For a spacing issue, identify the element, page and expected distance or alignment. For an editor issue, include your VS Code and extension versions. Report vulnerabilities through the [security policy](SECURITY.md).
 
-For a change, start from an up-to-date `main` and work on a feature branch. Open a pull request against `main` that explains the behavior change and how you verified it. Include changes to the [test plan](tests/README.md) when a workflow changes and document user-visible changes in the [changelog](CHANGELOG.md).
+## Develop and verify a change
 
-The first implementation milestone and planned file layout are described in the [design notes](docs/design.md). See the [README](README.md#build-and-run) for build and test commands.
+1. Start a feature branch from the latest `main`. Build the project with the [pinned Rust toolchain](README.md#build-and-run).
+2. Add a regression test for the behavior you change. Compiler integration tests exercise both input extensions through the CLI. Use synthetic fixtures that can be published with the repository. [Test guide](tests/README.md)
+3. Run the compiler checks from the repository root.
 
-AI coding agents should also follow the repository's [agent instructions](AGENTS.md).
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets --locked --offline -- -D warnings
+cargo test --locked --offline
+```
+
+For extension changes, run `npm test --prefix editors/vscode`. For benchmark changes, run `python3 -m unittest discover -s benchmarks` and validate a timed build. For release tooling, run `python3 -m unittest discover -s tools/release` with Python 3.12. The [benchmark guide](benchmarks/README.md) and [release guide](docs/releases.md) cover full verification.
+
+## Submit a pull request
+
+Target `main` and use a short title that can serve as the squash commit message. Describe what changed, how you verified it, and any remaining limitations. Update the relevant user guide and changelog for user-visible changes. For performance claims, include the input, compiler revision, machine, tool versions and raw samples.
+
+Maintainers squash-merge reviewed changes after checks pass. GitHub deletes the merged feature branch. AI coding agents should also follow the [repository instructions](AGENTS.md).

@@ -27,3 +27,23 @@ jobs:
           name: layout-differences
           path: target/layout-observed/
           if-no-files-found: ignore
+
+  tooling:
+    name: Editor, benchmark and release tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: python3 -m unittest discover -s benchmarks
+      - run: python3.12 -m unittest discover -s tools/release
+      - run: npm test --prefix editors/vscode
+      - run: npm ci --prefix tools/release --ignore-scripts --no-audit --no-fund
+      - name: Verify VSIX packaging
+        working-directory: editors/vscode
+        run: ../../tools/release/node_modules/.bin/vsce package --no-dependencies --out "$RUNNER_TEMP/rahul-tex.vsix"

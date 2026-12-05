@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Updated source installation and VSIX packaging instructions. Release tooling now pins the patched minimatch dependency used to package the extension.
+- Added a three-page table workload to the compiler benchmarks and recorded fresh build times and PDF sizes.
+
 - Vertical skips inside paragraphs follow the line containing the command. Starred skips preserve space at page openings, and explicit skips add to paragraph spacing. Forced line breaks and table, alignment and matrix rows accept a signed extra length. Table row stretch and extra height can also be set in the preamble.
 - Added offline PDF layout checks for individual elements, their interactions and multipage documents. Pull requests run the compiler suite and report changed positions, fonts, drawing operations and link destinations.
 

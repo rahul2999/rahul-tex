@@ -21,14 +21,16 @@ Set `rahulTex.lintOnType` or `rahulTex.checkOnSave` to `false` to disable either
 
 The extension has no runtime npm dependencies. It uses the Rahul TeX CLI installed on the extension host and the PDF viewer shipped with VS Code.
 
-
 ## Build the VSIX from source
 
-From the repository root, run the following commands using Node.js and npm. The packaging tool is a build-time dependency.
+Use Node.js 24 and npm. From the repository root, install the locked release tools, run the extension tests and package the VSIX. These commands use the same packager as the release workflow.
 
 ```sh
+npm ci --prefix tools/release --ignore-scripts --no-audit --no-fund
+npm test --prefix editors/vscode
 mkdir -p target/vscode
 cd editors/vscode
-npm test
-npx --yes --package @vscode/vsce@4.1.1 vsce package --no-dependencies --out ../../target/vscode/rahul-tex-0.1.0.vsix
+../../tools/release/node_modules/.bin/vsce package --no-dependencies --out ../../target/vscode/rahul-tex.vsix
 ```
+
+In PowerShell, create the output directory with `New-Item -Force -ItemType Directory target/vscode` and invoke `../../tools/release/node_modules/.bin/vsce.cmd` from `editors/vscode`. In the Command Palette, choose **Extensions: Install from VSIX…** and select the generated file.

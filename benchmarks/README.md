@@ -1,75 +1,66 @@
-# Local PDF compiler benchmarks
+# Compiler benchmarks
 
-These measurements cover the time from starting a compiler process to receiving a finished PDF, and the size of that PDF. The TeX engines receive byte-identical source. Typst receives the same prose, lists, and links in its native markup, giving a separate comparison with another local typesetter.
+These benchmarks measure the elapsed time to start a local compiler process and write a finished PDF. Every timed output is checked. The comparison uses generated documents that can be inspected and reproduced from this repository.
 
-## Document support build
+## Results
 
-On December 5, 2026, the document support build passed the ten [shared document checks](../docs/compatibility.md) alongside pdfLaTeX and Tectonic on macOS arm64. The current suite checks sixteen sources and uses BibTeX for the two pdfLaTeX fixtures that read databases. Run it with the release CLI, the reference engines, BibTeX and Poppler on `PATH`. The package fixture uses `pdftohtml -xml` to check text colors and `pdfimages -list` to check scaled image size. The four-page signal plate fixture uses `pdftoppm` to verify the orientation, size and color of the printed panels across layout changes. The pier fixture checks both pages of a vector PDF by extracting their labels and measuring the printed stripes. The harbor signal card checks rotated text and table positions and uses `pdfimages -j` to compare both JPEG placements with the source. pdfLaTeX needs the document classes and packages used by the fixtures, including Beamer and booktabs. Tectonic needs a locally primed bundle containing the same resources. The runner uses cached resources and waits for cross-references to resolve.
+Measured on 2026-12-05 using Apple M5 Max, macOS 27.2.1 (arm64). Rahul TeX was built from [commit 8646bff](https://github.com/rahul2999/rahul-tex/commit/8646bff2b10b9cee684a15b07b1713772a76f74f) in release mode with Rust 1.100.1. The executable measured 2,084,576 bytes. The comparison used pdfTeX 1.40.29, Tectonic 0.17.0 and Typst 0.15.1. [Raw samples, input and binary hashes, and tool versions](results/layout-macos-arm64.json)
 
-```sh
-python3 benchmarks/documents.py
-```
+**Build time in milliseconds.** Each cell gives the median and P90 of 20 timed processes after three warmups per fixture and engine. Lower values indicate shorter builds.
 
-The table reports median end-to-end build time in milliseconds over 20 measured runs after three warmups on the same machine and synthetic workloads described below. Rahul TeX omitted unused PDF font resources in this build. The note, brief, and report were respectively 1,171, 1,172, and 1,171 bytes smaller than in the earlier measurements. The standalone macOS arm64 executable with PNG support was 878,640 bytes on the measured build. [Raw samples and binary hash](results/document-support-macos-arm64.json)
-
-| Fixture | Rahul TeX | pdfLaTeX | Tectonic | Rahul TeX PDF |
+| Fixture | Rahul TeX | pdfLaTeX | Tectonic | Typst |
 | --- | ---: | ---: | ---: | ---: |
-| Note | 7.36 | 48.00 | 111.48 | 8,436 bytes |
-| Brief | 7.26 | 108.91 | 154.95 | 10,152 bytes |
-| Report | 8.18 | 51.64 | 118.08 | 15,964 bytes |
+| Note | 7.37 / 8.11 | 47.99 / 49.45 | 110.56 / 114.46 | 8.66 / 9.10 |
+| Brief | 7.40 / 7.78 | 109.28 / 111.01 | 154.75 / 159.77 | 8.72 / 9.16 |
+| Report | 8.92 / 9.16 | 52.03 / 52.34 | 116.99 / 118.61 | 15.06 / 15.45 |
+| Register | 7.36 / 7.72 | 53.35 / 53.71 | 115.07 / 116.52 | 10.29 / 10.58 |
 
-## Earlier results
+**PDF size in bytes.** All four engines produced one page for the note and brief, five pages for the report and three pages for the register. Sizes were stable across all timed runs.
 
-Measured on December 5, 2026, on an Apple M5 Max running macOS 27.2.1 (arm64). Rahul TeX 0.1.0-dev was built in release mode from commit `64d29dd` with Rust 1.100.1. The comparison used pdfTeX 1.40.29 in TeX Live 2026, Tectonic 0.17.0, and Typst 0.15.1. The table gives the median and 90th percentile of 20 timed runs for each compiler and fixture. [Raw timings, source hashes, and tool versions](results/macos-arm64.json)
+| Fixture | Rahul TeX | pdfLaTeX | Tectonic | Typst |
+| --- | ---: | ---: | ---: | ---: |
+| Note | 8,621 | 56,024 | 9,527 | 14,925 |
+| Brief | 10,152 | 69,272 | 11,012 | 17,788 |
+| Report | 20,986 | 67,304 | 20,321 | 49,875 |
+| Register | 9,718 | 75,193 | 10,380 | 27,670 |
 
-| Fixture | Compiler | Median (ms) | P90 (ms) | Pages | PDF (bytes) |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Note | Rahul TeX | 7.05 | 7.73 | 1 | 9,607 |
-| Note | pdfLaTeX | 46.26 | 47.13 | 1 | 56,024 |
-| Note | Tectonic | 105.70 | 106.74 | 1 | 9,527 |
-| Note | Typst | 8.40 | 8.74 | 1 | 14,925 |
-| Brief | Rahul TeX | 7.57 | 8.16 | 1 | 11,324 |
-| Brief | pdfLaTeX | 106.01 | 108.03 | 1 | 69,272 |
-| Brief | Tectonic | 145.95 | 153.39 | 1 | 11,012 |
-| Brief | Typst | 8.73 | 9.14 | 1 | 17,788 |
-| Report | Rahul TeX | 7.89 | 8.50 | 5 | 17,135 |
-| Report | pdfLaTeX | 50.14 | 51.33 | 5 | 67,304 |
-| Report | Tectonic | 110.55 | 115.06 | 5 | 20,321 |
-| Report | Typst | 14.70 | 14.91 | 5 | 49,875 |
+## Workloads and validation
 
-Rahul TeX had the lowest median build time on all three fixtures. Tectonic produced the smallest one-page files, by 80 bytes on the note and 312 bytes on the brief. Rahul TeX produced the smallest five-page report, at 17,135 bytes.
+| Fixture | Input | Checks after every build |
+| --- | --- | --- |
+| Note | 83 words of survey observations, including bold station labels | Page count, A4 dimensions and complete text in reading order |
+| Brief | A heading, an italic subtitle, a list and a hyperlink | Complete text, page information and link destination |
+| Report | 64 station entries and 2,396 words | Page information and complete text through the final entry |
+| Register | Three pages containing 36 table rows, numeric columns, repeated headings and explicit vertical spacing | Three pages in order and every label and value on its expected page |
 
-## Workloads and measurement
+The three TeX compilers receive identical source bytes. Typst receives equivalent content in its native markup. The inputs request A4 paper, 22 mm margins and 11 pt text. Typst uses its bundled Libertinus Serif. The TeX sources request Latin Modern. Different typography and layout rules can change PDF size and line breaks. These measurements cover warm-cache command-line builds of these four fixtures.
 
-- **Note** contains 83 words, with bold station names and two short sets of field observations.
-- **Brief** contains a heading, italic subtitle, three list items, and a clickable link. The validator also checks the link destination.
-- **Report** expands the note format to 64 station entries and 2,396 words. Repeated structure and vocabulary affect PDF compression.
-- Every input requests A4 paper, 22 mm margins, and 11 pt body type. The TeX documents request Latin Modern. Typst uses its bundled Libertinus Serif and native spacing and heading rules. Glyphs and line breaks can differ across engines.
-- Each timed build starts a fresh process in an empty output directory. Source generation, input writes, and output validation take place outside the timed interval. Each engine gets three untimed warmups per fixture. Builds run sequentially, and the starting engine rotates each round to balance order effects. P90 uses the nearest-rank method.
-- Compilers use locally available resources and warm OS caches. pdfLaTeX runs once with shell escape disabled. Tectonic uses cached resources, untrusted mode, and zero extra TeX passes. The fixtures have no cross-references or bibliography. Typst uses its embedded fonts with system font discovery disabled.
-- After each build, Poppler reads the page count, paper dimensions, and text. The runner compares the full text in reading order, allowing whitespace, discretionary hyphens, and compatibility ligatures. A compiler or validation failure stops the run. PDF sizes above were stable across all timed samples.
-- The results describe single-shot CLI builds of these synthetic articles on this machine. First-time setup, editor previews, incremental builds, and larger LaTeX package workloads have different costs.
+Each build starts in a fresh temporary directory. The runner times only the compiler subprocess. It rotates engine order between rounds and calculates P90 with the nearest-rank method. Sources are written and PDFs are validated outside the timed interval. pdfLaTeX runs once with shell escape disabled. Tectonic uses cached resources in untrusted mode with zero extra reruns. The timed documents do not require reference passes. Typst disables system font discovery.
 
 ## Reproduce
 
-Use Python 3.9 or later and put `pdfinfo` and `pdftotext` from Poppler on `PATH`. For the full comparison, also put `pdflatex`, `tectonic`, and `typst` on `PATH`. pdfLaTeX needs the article class, geometry, Latin Modern, and hyperref. To inspect the public inputs and prime an empty Tectonic cache, run the following setup once with network access.
+Use Python 3.9 or newer and Poppler's `pdfinfo` and `pdftotext`. For all four columns, put `pdflatex`, `tectonic` and `typst` on PATH. Install the article class, geometry, Latin Modern and hyperref for pdfLaTeX. If Tectonic has an empty resource cache, export the inputs and run each once with network access before measuring.
 
 ```sh
 python3 benchmarks/run.py --write-inputs /tmp/rahul-tex-inputs
-tectonic --untrusted --reruns 0 /tmp/rahul-tex-inputs/note.tex
-tectonic --untrusted --reruns 0 /tmp/rahul-tex-inputs/brief.tex
+for fixture in note brief report register; do
+  tectonic --untrusted --reruns 0 "/tmp/rahul-tex-inputs/$fixture.tex"
+done
 ```
 
-From the repository root, build the release CLI and run the suite. The benchmark generates its synthetic inputs locally in temporary directories.
+Build the pinned CLI from a clean checkout and run all engines. The commit argument identifies the code used to build the binary. The report also hashes the actual executable and benchmark runner.
 
 ```sh
 cargo build --release --locked --offline
-python3 benchmarks/run.py --runs 20 --warmups 3 --json /tmp/rahul-tex-results.json
+python3 benchmarks/run.py --runs 20 --warmups 3 --compiler-commit "$(git rev-parse HEAD)" --json results.json
 ```
 
-For a quick Rahul TeX check, select a single engine. To compare a subset of the four supported engines, pass their names after `--engines`. Use `--rahul-tex PATH` to measure a specific Rahul TeX binary.
+For a quick local check, run `python3 benchmarks/run.py --engines rahul-tex --runs 3 --warmups 1`. Use `--rahul-tex PATH` for a separately built executable. When comparing revisions, keep the same runner, engine versions, inputs, machine and cache settings.
 
-```sh
-python3 benchmarks/run.py --engines rahul-tex --runs 3 --warmups 1
-python3 -m unittest discover -s benchmarks
-```
+## Document compatibility checks
+
+The separate [document suite](documents.py) passed all 48 combinations of 16 shared fixtures and three TeX compilers during this measurement update. It checks page order, reference resolution, selected geometry, graphics, citations and links. It covers different documents from the timed workloads. The [compatibility guide](../docs/compatibility.md) describes the assertions and known gaps.
+
+Run `python3 benchmarks/documents.py` with BibTeX, the required classes and packages, a primed Tectonic cache and Poppler's PDF tools on PATH. Use `--engines rahul-tex` for a native-only run. The standalone Rust [layout suite](../tests/README.md#pdf-layout-tests) also checks physical positions directly.
+
+Earlier results remain available for the original three workloads. [Initial measurements](results/macos-arm64.json) · [Document-support measurements](results/document-support-macos-arm64.json)

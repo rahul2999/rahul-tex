@@ -19,25 +19,15 @@ Run `cargo test --locked --offline --test build layout::` for the PDF layout sui
 - The inventory test checks the control words in the compiler’s dispatch modules and the named environment branches against compiled specimens. Preamble directives that do not paint marks are exercised through the content they enable.
 - For a new element, add a synthetic specimen to the relevant group and an independent measurement when its layout has a defined size or spatial relationship. A failed comparison reports the first changed record and writes the full observed trace under `target/layout-observed/<group>/`. Check the measurements and surrounding content before editing the matching expected section. The workflow runs on pull requests and pushes to main and attaches observed differences on failure.
 
-## First-release CLI
+## CLI acceptance checks
 
 | Scenario | Expected result |
 | --- | --- |
-| Build the [example](../examples/hello.rv) and the same source saved as `hello.tex` | Both commands succeed and write a readable PDF beside their respective sources. |
-| Build from another directory with spaces and non-ASCII characters in the source and output paths | The CLI resolves relative inputs and images from the source directory and writes the PDF to the requested output directory. |
-| Break an included chapter after a successful build | The CLI exits nonzero, reports the included file and line when available, and leaves the previous PDF byte-for-byte unchanged. |
-| Build with `--json` | Standard output contains one valid result on success and on failure. Progress and compiler logs go to standard error. |
-| Exercise unsupported commands and packages, missing project files and fonts, and unwritable output | Each failure has an actionable diagnostic when the cause is known. Unsupported source constructs identify the affected file and line. |
-| Run `doctor` and build the examples on a clean machine with networking disabled | The diagnostic command reports local capabilities. The CLI builds both formats without downloading resources or requiring a separate TeX installation. |
-
-## Overleaf ZIP import
-
-| Scenario | Expected result |
-| --- | --- |
-| Import a source ZIP with chapters, an image, a bibliography, and a custom TeX file | Extraction preserves file contents and relative paths. Building the main file produces a readable PDF with resolved citations and images. |
-| Import a project with multiple possible main documents | The CLI lists candidates and leaves selection to the user. |
-| Attempt to import an invalid ZIP, an unsafe path, a symlink, conflicting names, or an archive over the limits | Import reports failure and publishes no partial project or files outside the destination. |
-| Import into an existing location | Import reports that the destination exists and preserves its contents. |
+| Build each example from a fresh checkout | Both extensions produce identical PDFs beside their sources. |
+| Build from a different working directory or with a shared project root | Relative chapters, bibliography files and graphics resolve under the selected project. |
+| Introduce an error after a successful build | The command exits nonzero, reports the source location when available and preserves the last PDF. |
+| Run `check --json` and `build --json` | Both commands emit the documented result. Only a successful build writes a PDF. |
+| Pass invalid arguments | The command prints usage on standard error and exits with code 2. |
 
 ## VS Code extension
 
@@ -54,6 +44,6 @@ Run `npm test` in `editors/vscode` for dependency-free lint and path tests. Buil
 
 Run `python3 -m unittest discover -s tools/release` with Python 3.12 to test tag eligibility, changelog selection, dry runs and bundle checksums. The [release guide](../docs/releases.md) explains how to run the four-platform packaging and desktop smoke tests through Actions.
 
-- Before publishing, exercise the example build and artifact steps in release CI with the packaged release candidate and its checksum. After publishing, run the documented workflow in a test repository against the pinned public release on a push and a fork pull request without repository secrets. Verify the PDF artifact and confirm that a broken build fails the check.
-- Run CLI tests and clean-install smoke tests for the packaged binaries on macOS arm64 and x64, Linux x64, and Windows x64. Install the VSIX in desktop VS Code on macOS, Linux, and Windows and exercise build, preview, and failure recovery. Record the combinations actually tested.
-- Use the same representative ZIP fixture for the terminal, VS Code, and CI acceptance checks. Run routine compiler tests without network access.
+- Before publishing, use a manual release workflow run to package and test the CLI and VSIX on each target. Check the generated checksums and test the unpacked CLI against both example extensions.
+- Test a release candidate with the desktop preview runner. Verify that a failed build preserves the last good PDF and reports the source location.
+- ZIP import, a local `doctor` command and a downloadable consumer CI example have their acceptance criteria tracked in the [roadmap](../docs/design.md#planned-work).
