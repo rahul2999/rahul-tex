@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reduced PDF size by embedding used Latin Modern glyphs and compressing PDF streams. The CLI and clean source builds continue to work offline.
+
 - Improved justified paragraph wrapping with paragraph-wide break selection and offline US English hyphenation.
 
 - Added offline Latin Modern font embedding and Font Awesome vector icons. Corrected article font sizes, line spacing, paragraph justification, and top-aligned minipage placement.

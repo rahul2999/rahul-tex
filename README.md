@@ -1,16 +1,18 @@
 # Rahul TeX
 
-Rahul TeX is a standalone Rust CLI that compiles a small subset of LaTeX to selectable-text PDFs. Both `.tex` and `.rv` use the same compiler. It runs offline and has no external TeX engine or package dependencies.
+Rahul TeX is a standalone Rust CLI that compiles a small subset of LaTeX to selectable-text PDFs. Both `.tex` and `.rv` use the same compiler. The CLI runs offline. Its fonts and compression library are bundled into the executable.
 
 ## Build and run
 
-From the repository root, with a current stable Rust toolchain installed:
+From the repository root, with Rust 1.82 or later installed:
 
 ```sh
 cargo build --release --locked --offline
 ./target/release/rahul-tex build examples/hello.tex
 ./target/release/rahul-tex build examples/hello.rv
 ```
+
+Cargo uses the committed lockfile and vendored dependencies, so these commands work on a fresh checkout without a network connection.
 
 Each command writes `examples/hello.pdf`. Pass another source path to write a PDF beside that file. Build errors go to standard error and return a nonzero exit code. A failed build preserves the previous PDF.
 
@@ -27,7 +29,7 @@ Use the same source syntax in `.tex` and `.rv` files.
 | Links | `\href{target}{label}` for HTTP, HTTPS, email, and telephone links. `\hypersetup` sets PDF title, author, and link colors. `\definecolor` accepts six-digit HTML colors. |
 | Math | Inline `$...$` and display `\[...\]` support letters, digits, parentheses, basic arithmetic, alphanumeric superscripts, and `\geq`. |
 
-The compiler implements these features directly. It accepts declarations for `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8), `lmodern`, `fontawesome5`, and `pdfpages`. With `\usepackage{lmodern}`, the CLI embeds the Latin Modern faces used by the document. Other articles use standard PDF fonts. The compiler chooses line breaks across each paragraph using adjustable word spacing. It tries whole words first and uses bundled US English hyphenation patterns when needed. Vertical layout accounts for glyph heights, descenders, and signed skips. The four supported Font Awesome icons render as vector artwork. External package loading, PDF inclusion, and general Unicode typesetting are outside the current subset.
+The compiler implements these features directly. It accepts declarations for `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8), `lmodern`, `fontawesome5`, and `pdfpages`. With `\usepackage{lmodern}`, the CLI embeds a subset of each Latin Modern face containing the glyphs used across the document. It compresses the font and page streams when this reduces their size. Other articles use standard PDF fonts. The compiler chooses line breaks across each paragraph using adjustable word spacing. It tries whole words first and uses bundled US English hyphenation patterns when needed. Vertical layout accounts for glyph heights, descenders, and signed skips. The four supported Font Awesome icons render as vector artwork. External package loading, PDF inclusion, and general Unicode typesetting are outside the current subset.
 
 Run `cargo test --locked --offline` to check both input formats and the PDF output.
 
