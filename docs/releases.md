@@ -8,6 +8,8 @@ Open **Actions → Release → Run workflow** and choose the branch to test. The
 
 ## Prepare and tag a release
 
+For the first published release, use the documented interfaces and passing fixtures at its tag as the compatibility baseline. For each later release, run the retained regression cases for earlier releases and check changes against the [backward compatibility policy](compatibility.md#backward-compatibility). If a previously supported document, script or editor workflow breaks, fix it before tagging. Record user-visible fixes, opt-ins and deprecations in the release notes.
+
 1. In a regular PR, set the CLI version in `Cargo.toml`, update the root package entry in `Cargo.lock`, and add a nonempty dated changelog section such as `## 0.1.0 - 2026-12-05`. The VSIX uses the version in `editors/vscode/package.json`. Bump it when shipping an updated plugin.
 2. After merging, choose a verified commit on `main`. The release tag is `v` followed by the exact CLI version. The workflow checks that the tag still resolves to the triggering commit, that the commit is reachable from `origin/main`, and that its changelog has release notes. An older commit on `main` is eligible if it already contains the workflow.
 3. Create an annotated tag locally. Set the two variables to the intended version tag and full commit SHA.

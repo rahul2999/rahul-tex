@@ -1,6 +1,20 @@
 # Document compatibility
 
-Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It implements selected commands in Rust and ships the fonts and libraries needed to build the supported documents offline. Each link below opens an original source document that the CLI can build.
+Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It implements selected commands in Rust and ships the fonts and libraries needed to build the supported documents offline.
+
+## Backward compatibility
+
+The first published release establishes the compatibility baseline. Every later release, including 0.x and future major versions, must preserve the documented behavior of every earlier published release. Features added in a later release carry the same promise from the release that introduces them.
+
+- **Documents and PDFs.** Existing sources that use supported commands, packages and project files must still compile without edits. Preserve their content and documented layout, including explicit spacing, page breaks, references and links. PDF bytes can change as compiler metadata, compression or internal encoding evolves.
+- **CLI and scripts.** Existing commands and flags keep their meanings and defaults, including output paths and exit codes. Existing JSON fields keep their names, types and meanings so scripts can continue reading them. An exact `.rahul-tex-version` pin continues to require the named compiler. To try a newer compiler on a pinned project, update the pin deliberately. [Version pin reference](reference/cli.md#pin-the-compiler-version)
+- **VS Code.** Existing command IDs, settings and their defaults must keep working. Users can upgrade the CLI and extension independently. An extension feature that needs a newer CLI must leave existing build, check and preview workflows usable with an earlier supported CLI.
+
+Introduce a change that would break an existing workflow as an opt-in, and keep the released behavior as the default. For example, a new flag can select a different output directory while existing build commands continue to write the PDF beside the source. If a name is deprecated, document its replacement and keep the old name working.
+
+## Supported documents
+
+Each link below opens an example that the CLI can build.
 
 | Document | Implemented and tested | Known gaps |
 | --- | --- | --- |
