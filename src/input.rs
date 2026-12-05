@@ -607,6 +607,16 @@ impl Input {
             .collect())
     }
 
+    pub fn command_name(&mut self) -> Result<String> {
+        self.spaces();
+        if self.peek() == "{" {
+            self.argument()
+        } else {
+            let token = self.pop()?;
+            Ok(self.text(token).to_owned())
+        }
+    }
+
     pub fn argument(&mut self) -> Result<String> {
         Ok(self.group()?.into_iter().map(|t| self.text(t)).collect())
     }

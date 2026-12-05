@@ -179,11 +179,12 @@ impl MathBox {
 
 pub(crate) struct EquationRow {
     pub cells: Vec<MathBox>,
+    pub after: f64,
     pub number: Option<String>,
 }
 
 pub(crate) struct Alignment {
-    lines: Vec<(MathBox, Option<MathBox>)>,
+    lines: Vec<(MathBox, Option<MathBox>, f64)>,
     width: f64,
     tag_space: f64,
     em: f64,
@@ -243,7 +244,7 @@ impl Alignment {
             if let Some(tag) = &tag {
                 tag_space = tag_space.max(tag.width + 0.6 * em);
             }
-            lines.push((line, tag));
+            lines.push((line, tag, row.after));
         }
         Self {
             lines,
@@ -256,12 +257,15 @@ impl Alignment {
     pub fn inline(self) -> MathBox {
         let mut stack = MathBox::default();
         let mut y = 0.;
-        for (i, (line, _)) in self.lines.into_iter().enumerate() {
+        let mut after = 0.;
+        for (i, (line, _, extra)) in self.lines.into_iter().enumerate() {
             if i > 0 {
-                y = stack.descent + 0.45 * self.em + line.ascent;
+                y = stack.descent + 0.45 * self.em + line.ascent + after;
             }
             stack.place(line, 0., y);
+            after = extra;
         }
+        stack.descent = (stack.descent + after).max(0.);
         let middle = (stack.descent - stack.ascent) / 2.;
         let mut centered = MathBox::default();
         centered.place(stack, 0., -middle - 0.25 * self.em);
@@ -279,7 +283,7 @@ impl Alignment {
         }
         let left = ((width - self.width) / 2.).min(width - self.width - self.tag_space);
         rows.push(Row::Gap(4.));
-        for (i, (line, tag)) in self.lines.iter().enumerate() {
+        for (i, (line, tag, extra)) in self.lines.iter().enumerate() {
             if i > 0 {
                 rows.push(Row::Gap(self.em * 0.35));
             }
@@ -301,6 +305,9 @@ impl Alignment {
                 baseline: Some(ascent),
                 marks,
             });
+            if *extra != 0. {
+                rows.push(Row::Gap(*extra));
+            }
         }
         rows.push(Row::Gap(4.));
         Ok(())

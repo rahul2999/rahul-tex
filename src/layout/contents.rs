@@ -299,6 +299,7 @@ pub(super) fn conference(a: &Article) -> Result<(Vec<Page>, Vec<String>), &'stat
         match row {
             Row::Heading { before, .. } => cursor.before_heading(before),
             Row::Gap(g) => cursor.gap += g,
+            Row::ExplicitSpace(s) => cursor.page_space(s, size),
             Row::PageBreak { .. } => {
                 next_column(&mut column, &mut page, &mut pages, &mut header);
                 cursor = Cursor::default();

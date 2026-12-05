@@ -65,6 +65,12 @@ impl Style {
         self.size * crate::fonts::latin_modern(self).map_or(1., |font| font.quad)
     }
 }
+#[derive(Clone, Copy)]
+pub struct VerticalSpace {
+    pub amount: f64,
+    pub starred: bool,
+}
+
 #[derive(Clone)]
 pub struct Glyph {
     pub c: char,
@@ -72,6 +78,8 @@ pub struct Glyph {
     in_math: bool,
     url_text: bool,
     space_factor: u16,
+    // Allocate adjustments only on glyphs followed by an explicit skip.
+    pub after_line: Option<std::rc::Rc<Vec<VerticalSpace>>>,
     formula: Option<std::rc::Rc<math::MathBox>>,
 }
 pub fn icon(c: char) -> bool {
@@ -88,8 +96,12 @@ impl Glyph {
             in_math: false,
             url_text: false,
             space_factor: 1000,
+            after_line: None,
             formula: None,
         }
+    }
+    pub fn adjust_after_line(&mut self, space: VerticalSpace) {
+        std::rc::Rc::make_mut(self.after_line.get_or_insert_with(Default::default)).push(space);
     }
     pub fn url(c: char, style: Style) -> Self {
         Self {
@@ -240,7 +252,7 @@ pub struct ColumnRule {
 
 pub enum TableRow {
     PartialRules(Vec<ColumnRule>, Option<crate::color::Rgb>, f64),
-    Cells(Vec<table::Cell>),
+    Cells(Vec<table::Cell>, f64),
     Caption(usize, Vec<Glyph>),
     Section(table::Section),
     Rule {
@@ -285,6 +297,7 @@ pub enum Block {
     },
     Display(Vec<Glyph>),
     ParagraphBreak,
+    ExplicitSpace(VerticalSpace),
     Gap(f64),
     Rule(f64, Option<crate::color::Rgb>),
     List(Vec<Block>),
@@ -366,6 +379,7 @@ enum Row {
         recto: bool,
     },
     Gap(f64),
+    ExplicitSpace(VerticalSpace),
     Ink {
         line_size: Option<f64>,
         height: f64,
@@ -490,6 +504,24 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
     }
 }
 
+fn push_text_line(
+    glyphs: &[Glyph],
+    x: f64,
+    width: f64,
+    centered: bool,
+    justify: bool,
+    rows: &mut Vec<Row>,
+) {
+    rows.push(line(glyphs, x, width, centered, justify));
+    for space in glyphs
+        .iter()
+        .filter_map(|g| g.after_line.as_deref())
+        .flatten()
+    {
+        rows.push(Row::ExplicitSpace(*space));
+    }
+}
+
 fn wrap(
     glyphs: &[Glyph],
     x: f64,
@@ -505,7 +537,7 @@ fn wrap(
     };
     let glyphs = &glyphs[start..];
     if glyphs.iter().map(|g| g.width()).sum::<f64>() <= width {
-        rows.push(line(glyphs, x, width, display, false));
+        push_text_line(glyphs, x, width, display, false, rows);
         return Ok(());
     }
     if display {
@@ -522,7 +554,7 @@ fn wrap(
             } else {
                 content
             };
-            rows.push(line(content, x, width, false, part.end < glyphs.len()));
+            push_text_line(content, x, width, false, part.end < glyphs.len(), rows);
         }
         return Ok(());
     }
@@ -549,7 +581,7 @@ fn wrap(
                 break;
             }
         }
-        rows.push(line(&rest[..n], x, width, display, n < rest.len()));
+        push_text_line(&rest[..n], x, width, display, n < rest.len(), rows);
         rest = &rest[n..];
     }
     Ok(())
@@ -562,7 +594,7 @@ fn caption_rows(
     rows: &mut Vec<Row>,
 ) -> Result<(), &'static str> {
     if !text.is_empty() && text.iter().map(Glyph::width).sum::<f64>() <= width {
-        rows.push(line(text, x, width, true, false));
+        push_text_line(text, x, width, true, false, rows);
         Ok(())
     } else {
         wrap(text, x, width, false, rows)
@@ -624,6 +656,20 @@ struct Cursor {
     depth: Option<f64>,
 }
 impl Cursor {
+    fn page_space(&mut self, space: VerticalSpace, topskip: f64) {
+        if self.used == 0. {
+            if !space.starred {
+                return;
+            }
+            // A starred skip anchors a zero-height rule at the first baseline.
+            self.used = topskip;
+        }
+        self.gap += space.amount;
+    }
+    // Table rows already include their struts and stack without interline glue.
+    fn stacked_top(&self) -> f64 {
+        (self.used + self.gap).max(0.)
+    }
     fn next_top(&self, baseline: Option<f64>, leading: f64, topskip: f64) -> f64 {
         let glue = match (self.depth, baseline) {
             (Some(depth), Some(ascent)) => {
@@ -651,18 +697,31 @@ impl Cursor {
     }
 }
 
-fn pack(rows: Vec<Row>, leading: f64) -> (f64, Option<f64>, Page) {
-    pack_with_stretch(rows, leading, None)
+enum Interline {
+    Fixed(f64),
+    Paragraph { normal: f64, stretch: f64 },
+    Stacked,
 }
-fn pack_with_stretch(
-    rows: Vec<Row>,
-    leading: f64,
-    stretch: Option<f64>,
-) -> (f64, Option<f64>, Page) {
+
+fn pack(rows: Vec<Row>, leading: f64) -> (f64, Option<f64>, Page) {
+    pack_rows(rows, Interline::Fixed(leading))
+}
+
+fn pack_rows(rows: Vec<Row>, interline: Interline) -> (f64, Option<f64>, Page) {
     let mut cursor = Cursor::default();
     // A top-aligned TeX box takes its reference point from the first node.
     // When it starts with vertical glue, that reference is the top of the box.
-    let starts_with_glue = matches!(rows.first(), Some(Row::Gap(_)));
+    let trailing_space: f64 = rows
+        .iter()
+        .rev()
+        .take_while(|r| matches!(r, Row::ExplicitSpace(_) | Row::Gap(_)))
+        .map(|r| match r {
+            Row::ExplicitSpace(s) => s.amount,
+            Row::Gap(g) if matches!(interline, Interline::Stacked) => *g,
+            _ => 0.,
+        })
+        .sum();
+    let starts_with_glue = matches!(rows.first(), Some(Row::Gap(_) | Row::ExplicitSpace(_)));
     let mut first = None;
     let mut marks = vec![];
     for row in rows {
@@ -670,14 +729,22 @@ fn pack_with_stretch(
             Row::Heading { before, .. } => cursor.before_heading(before),
             Row::PageBreak { .. } => (),
             Row::Gap(g) => cursor.gap += g,
+            Row::ExplicitSpace(s) => cursor.gap += s.amount,
             Row::Ink {
                 height,
                 baseline,
                 marks: line,
                 line_size,
             } => {
-                let skip = stretch.map_or(leading, |s| text_leading(&line, line_size, leading, s));
-                let top = cursor.next_top(baseline, skip, 0.);
+                let top = match interline {
+                    Interline::Fixed(skip) => cursor.next_top(baseline, skip, 0.),
+                    Interline::Paragraph { normal, stretch } => cursor.next_top(
+                        baseline,
+                        text_leading(&line, line_size, normal, stretch),
+                        0.,
+                    ),
+                    Interline::Stacked => cursor.stacked_top(),
+                };
                 if marks.is_empty() {
                     first = if starts_with_glue {
                         Some(0.)
@@ -693,7 +760,7 @@ fn pack_with_stretch(
             }
         }
     }
-    (cursor.used, first, marks)
+    ((cursor.used + trailing_space).max(0.), first, marks)
 }
 
 /// Measure the horizontal contents at natural size before applying the rotation.
@@ -892,7 +959,10 @@ fn rows_for_aligned(
                 };
                 rows.push(Row::Gap(gap));
                 if let Some(start) = heading_start.take() {
-                    if matches!(blocks.get(i + 1), Some(Block::Text(..))) {
+                    let next = blocks[i + 1..]
+                        .iter()
+                        .find(|b| !matches!(b, Block::ExplicitSpace(_)));
+                    if matches!(next, Some(Block::Text(..))) {
                         heading_before_text = Some(start);
                     }
                     let count = rows.len() - start - 1;
@@ -928,7 +998,13 @@ fn rows_for_aligned(
                     float_height + 20. * 72. / 72.27
                 };
                 let title = rows_for(fields, a, x, width, 0., page_height)?;
-                let (height, _, mut text) = pack_with_stretch(title, leading, Some(a.stretch));
+                let (height, _, mut text) = pack_rows(
+                    title,
+                    Interline::Paragraph {
+                        normal: leading,
+                        stretch: a.stretch,
+                    },
+                );
                 let first_leading =
                     text_leading(&text[..text.len().min(1)], None, leading, a.stretch);
                 let first_ascent = text.first().map_or(0., |m| m.y);
@@ -981,11 +1057,15 @@ fn rows_for_aligned(
             }
             Block::PageBreak { recto } => rows.push(Row::PageBreak { recto: *recto }),
             Block::ParagraphBreak => {
-                if matches!(blocks.get(i + 1), Some(Block::Text(..))) {
+                let next = blocks[i + 1..]
+                    .iter()
+                    .find(|b| !matches!(b, Block::ExplicitSpace(_)));
+                if matches!(next, Some(Block::Text(..))) {
                     rows.push(Row::Gap(paragraph_gap));
                 }
             }
             Block::Gap(g) => rows.push(Row::Gap(*g)),
+            Block::ExplicitSpace(s) => rows.push(Row::ExplicitSpace(*s)),
             Block::Rule(h, color) => rows.push(Row::Ink {
                 line_size: None,
                 height: *h,
@@ -1026,16 +1106,21 @@ fn rows_for_aligned(
                 let start = rows.len();
                 if centered {
                     for part in ragged_lines(gs, width) {
-                        rows.push(line(part, x, width, false, false));
+                        push_text_line(part, x, width, false, false, &mut rows);
                     }
                 } else {
                     wrap(gs, x, width, false, &mut rows)?;
                 }
                 if let Some(index) = heading_before_text.take() {
-                    if rows.len() - start >= 2 {
+                    if let Some((offset, _)) = rows[start..]
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, row)| matches!(row, Row::Ink { .. }))
+                        .nth(1)
+                    {
                         if let Row::Heading { lines, .. } = &mut rows[index] {
                             // Keep the first pair of lines of a paragraph after a heading.
-                            *lines += 1;
+                            *lines = start - index - 1 + offset;
                         }
                     }
                 }
@@ -1066,10 +1151,15 @@ fn rows_for_aligned(
                     .position(|b| matches!(b, Block::Item(..)))
                     .unwrap_or(contents.len());
                 let before = &contents[..start];
-                if before
-                    .iter()
-                    .any(|b| !matches!(b, Block::Gap(_) | Block::Rule(..) | Block::ParagraphBreak))
-                {
+                if before.iter().any(|b| {
+                    !matches!(
+                        b,
+                        Block::Gap(_)
+                            | Block::ExplicitSpace(_)
+                            | Block::Rule(..)
+                            | Block::ParagraphBreak
+                    )
+                }) {
                     return Err("expected \\item at start of list");
                 }
                 rows.extend(rows_for(before, a, x, width, paragraph_gap, page_height)?);
@@ -1447,6 +1537,7 @@ fn heading_fits(
                 lines = i + 1 + count;
             }
             Row::Gap(g) => cursor.gap += g,
+            Row::ExplicitSpace(s) => cursor.page_space(*s, topskip),
             Row::Ink {
                 height,
                 baseline,
@@ -1589,6 +1680,7 @@ fn typeset_section(
                 cursor = Cursor::default();
             }
             Row::Gap(g) => cursor.gap += g,
+            Row::ExplicitSpace(s) => cursor.page_space(s, topskip),
             Row::Ink {
                 height: h,
                 baseline,

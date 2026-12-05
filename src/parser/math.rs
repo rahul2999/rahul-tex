@@ -330,7 +330,13 @@ impl Parser<'_> {
                         }
                         None
                     };
+                    let after = if last {
+                        0.
+                    } else {
+                        self.row_space(style, t.at)?
+                    };
                     rows.push(EquationRow {
+                        after,
                         cells: std::mem::take(&mut cells),
                         number,
                     });
@@ -339,11 +345,6 @@ impl Parser<'_> {
                         break;
                     }
                     self.input.spaces();
-                    if self.input.peek() == "[" {
-                        return Err(self
-                            .input
-                            .error("optional alignment row spacing is unsupported"));
-                    }
                 }
                 token => return Err(Error::new(t.at, format!("unexpected {token} in {env}"))),
             }

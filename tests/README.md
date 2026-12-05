@@ -10,6 +10,15 @@ Layout regression tests measure title and chapter baselines at different class s
 
 Additional synthetic cases exercise report lists and footnotes, two-column conference titles, table spans and repeated headers, literal listings, author–year citations, project-root lookup and Latin-1 input. Raster tests check the retained image budget and verify pixel values from a constructed binary EPS preview.
 
+## PDF layout tests
+
+Run `cargo test --locked --offline --test build layout::` for the PDF layout suite. Pass a narrower name such as `layout::specimens::tables::tabular` to run a single family of tests. Every specimen goes through the CLI as both `.tex` and `.rv`. The two builds must produce identical bytes. The test runner needs only the vendored Rust dependencies.
+
+- The [geometry assertions](layout/mod.rs) compute expected positions from paper sizes, margins, TeX units, font metrics and line spacing. They also check font scope, wrapping, alignment, heading placement, reading order, page boundaries, footnote reservation and repeated table headers. Long synthetic documents exercise the same rules across page breaks and changes of geometry.
+- The [element specimens](layout/specimens) isolate a command, environment or document feature. The [expected records](fixtures/layout) describe physical pages, text runs, baselines, font names and sizes, word spacing, paths, image transforms, link rectangles and destinations. Coordinates use PDF points from the lower-left corner. Text positions are recorded to two decimal places. Identical records across distinct source cases are expected when commands are aliases.
+- The inventory test checks the control words in the compiler’s dispatch modules and the named environment branches against compiled specimens. Preamble directives that do not paint marks are exercised through the content they enable.
+- For a new element, add a synthetic specimen to the relevant group and an independent measurement when its layout has a defined size or spatial relationship. A failed comparison reports the first changed record and writes the full observed trace under `target/layout-observed/<group>/`. Check the measurements and surrounding content before editing the matching expected section. The workflow runs on pull requests and pushes to main and attaches observed differences on failure.
+
 ## First-release CLI
 
 | Scenario | Expected result |

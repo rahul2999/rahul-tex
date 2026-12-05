@@ -1,0 +1,328 @@
+## equation
+page 612.00 x 792.00
+text 296.28 706.04 Times-Italic 9.96 "x"
+text 300.70 706.04 Times-Roman 9.96 " = "
+text 311.30 706.04 Times-Italic 9.96 "y"
+text 528.38 706.04 Times-Roman 9.96 "(1)"
+
+## equation_star
+page 612.00 x 792.00
+text 296.28 706.04 Times-Italic 9.96 "x"
+text 300.70 706.04 Times-Roman 9.96 " = "
+text 311.30 706.04 Times-Italic 9.96 "y"
+
+## align
+page 612.00 x 792.00
+text 295.17 706.04 Times-Italic 9.96 "x"
+text 299.59 706.04 Times-Roman 9.96 " = "
+text 310.19 706.04 Times-Italic 9.96 "y"
+text 528.38 706.04 Times-Roman 9.96 "(1)"
+text 295.71 690.60 Times-Italic 9.96 "z"
+text 299.59 690.60 Times-Roman 9.96 " = "
+text 310.19 690.60 Times-Italic 9.96 "w"
+text 528.38 690.60 Times-Roman 9.96 "(2)"
+
+## align_star
+page 612.00 x 792.00
+text 295.17 706.04 Times-Italic 9.96 "x"
+text 299.59 706.04 Times-Roman 9.96 " = "
+text 310.19 706.04 Times-Italic 9.96 "y"
+text 295.71 690.60 Times-Italic 9.96 "z"
+text 299.59 690.60 Times-Roman 9.96 " = "
+text 310.19 690.60 Times-Italic 9.96 "w"
+
+## matrix
+page 612.00 x 792.00
+text 72.00 706.30 Times-Italic 9.96 "L"
+text 77.82 713.03 Times-Italic 9.96 "A"
+text 94.70 713.03 Times-Italic 9.96 "B"
+text 77.54 699.58 Times-Italic 9.96 "C"
+text 94.15 699.58 Times-Italic 9.96 "D"
+text 101.34 706.30 Times-Italic 9.96 "R"
+
+## smallmatrix
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "L"
+text 77.73 714.75 Times-Italic 6.97 "A"
+text 89.55 714.75 Times-Italic 6.97 "B"
+text 77.54 705.33 Times-Italic 6.97 "C"
+text 89.17 705.33 Times-Italic 6.97 "D"
+text 94.20 710.04 Times-Italic 9.96 "R"
+
+## aligned
+page 612.00 x 792.00
+text 72.00 708.29 Times-Italic 9.96 "L"
+text 78.10 713.03 Times-Italic 9.96 "A"
+text 84.18 713.03 Times-Italic 9.96 "B"
+text 77.54 701.57 Times-Italic 9.96 "C"
+text 84.18 701.57 Times-Italic 9.96 "D"
+text 91.38 708.29 Times-Italic 9.96 "R"
+
+## pmatrix
+page 612.00 x 792.00
+text 72.00 705.30 Times-Italic 9.96 "L"
+text 82.66 712.03 Times-Italic 9.96 "A"
+text 99.54 712.03 Times-Italic 9.96 "B"
+text 82.38 698.58 Times-Italic 9.96 "C"
+text 98.99 698.58 Times-Italic 9.96 "D"
+text 77.54 700.70 Times-Roman 1.00 "(" axes 10.421 0.000 0.000 28.382
+text 107.38 700.70 Times-Roman 1.00 ")" axes 10.421 0.000 0.000 28.382
+text 111.03 705.30 Times-Italic 9.96 "R"
+
+## bmatrix
+page 612.00 x 792.00
+text 72.00 705.30 Times-Italic 9.96 "L"
+text 82.66 712.03 Times-Italic 9.96 "A"
+text 99.54 712.03 Times-Italic 9.96 "B"
+text 82.38 698.58 Times-Italic 9.96 "C"
+text 98.99 698.58 Times-Italic 9.96 "D"
+text 77.54 700.70 Times-Roman 1.00 "[" axes 10.421 0.000 0.000 28.382
+text 107.38 700.70 Times-Roman 1.00 "]" axes 10.421 0.000 0.000 28.382
+text 111.03 705.30 Times-Italic 9.96 "R"
+
+## brace_matrix
+page 612.00 x 792.00
+text 72.00 705.30 Times-Italic 9.96 "L"
+text 84.22 712.03 Times-Italic 9.96 "A"
+text 101.11 712.03 Times-Italic 9.96 "B"
+text 83.94 698.58 Times-Italic 9.96 "C"
+text 100.55 698.58 Times-Italic 9.96 "D"
+text 77.54 700.70 Times-Roman 1.00 "{" axes 10.421 0.000 0.000 28.382
+text 108.94 700.70 Times-Roman 1.00 "}" axes 10.421 0.000 0.000 28.382
+text 114.15 705.30 Times-Italic 9.96 "R"
+
+## vmatrix
+page 612.00 x 792.00
+text 72.00 705.30 Times-Italic 9.96 "L"
+text 81.10 712.03 Times-Italic 9.96 "A"
+text 97.98 712.03 Times-Italic 9.96 "B"
+text 80.82 698.58 Times-Italic 9.96 "C"
+text 97.43 698.58 Times-Italic 9.96 "D"
+text 77.54 700.70 Times-Roman 1.00 "|" axes 10.421 0.000 0.000 28.382
+text 105.81 700.70 Times-Roman 1.00 "|" axes 10.421 0.000 0.000 28.382
+text 107.90 705.30 Times-Italic 9.96 "R"
+
+## double_bar_matrix
+page 612.00 x 792.00
+text 72.00 705.30 Times-Italic 9.96 "L"
+text 83.18 712.03 Times-Italic 9.96 "A"
+text 100.06 712.03 Times-Italic 9.96 "B"
+text 82.90 698.58 Times-Italic 9.96 "C"
+text 99.51 698.58 Times-Italic 9.96 "D"
+text 77.54 700.70 Times-Roman 1.00 "|" axes 10.421 0.000 0.000 28.382
+text 79.62 700.70 Times-Roman 1.00 "|" axes 10.421 0.000 0.000 28.382
+text 107.90 700.70 Times-Roman 1.00 "|" axes 10.421 0.000 0.000 28.382
+text 109.98 700.70 Times-Roman 1.00 "|" axes 10.421 0.000 0.000 28.382
+text 112.07 705.30 Times-Italic 9.96 "R"
+
+## frac
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "L"
+text 78.73 714.35 Times-Italic 7.77 "A"
+text 78.73 705.27 Times-Italic 7.77 "B"
+draw LineWidth(0.448)
+draw MoveTo(77.539 712.528)
+draw LineTo(84.678 712.528)
+draw StrokePath
+text 84.68 710.04 Times-Italic 9.96 "R"
+
+## dfrac
+page 612.00 x 792.00
+text 72.00 708.72 Times-Italic 9.96 "L"
+text 78.73 713.03 Times-Italic 9.96 "A"
+text 78.73 702.42 Times-Italic 9.96 "B"
+draw LineWidth(0.448)
+draw MoveTo(77.539 711.208)
+draw LineTo(86.017 711.208)
+draw StrokePath
+text 86.02 708.72 Times-Italic 9.96 "R"
+
+## tfrac
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "L"
+text 78.73 714.35 Times-Italic 7.77 "A"
+text 78.73 705.27 Times-Italic 7.77 "B"
+draw LineWidth(0.448)
+draw MoveTo(77.539 712.528)
+draw LineTo(84.678 712.528)
+draw StrokePath
+text 84.68 710.04 Times-Italic 9.96 "R"
+
+## sin
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "sin"
+text 90.27 710.04 Times-Italic 9.96 "b"
+
+## cos
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "cos"
+text 91.92 710.04 Times-Italic 9.96 "b"
+
+## tan
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "tan"
+text 90.82 710.04 Times-Italic 9.96 "b"
+
+## log
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "log"
+text 91.37 710.04 Times-Italic 9.96 "b"
+
+## ln
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "ln"
+text 86.39 710.04 Times-Italic 9.96 "b"
+
+## exp
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "exp"
+text 93.03 710.04 Times-Italic 9.96 "b"
+
+## det
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "det"
+text 90.82 710.04 Times-Italic 9.96 "b"
+
+## dim
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "dim"
+text 94.14 710.04 Times-Italic 9.96 "b"
+
+## min
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "min"
+text 94.14 710.04 Times-Italic 9.96 "b"
+
+## max
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 "max"
+text 95.80 710.04 Times-Italic 9.96 "b"
+
+## ge
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Symbol 9.96 "³"
+text 82.45 710.04 Times-Italic 9.96 "b"
+
+## geq
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Symbol 9.96 "³"
+text 82.45 710.04 Times-Italic 9.96 "b"
+
+## pm
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 " ± "
+text 87.58 710.04 Times-Italic 9.96 "b"
+
+## qquad
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 96.91 710.04 Times-Italic 9.96 "b"
+
+## quad
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 86.94 710.04 Times-Italic 9.96 "b"
+
+## superscript
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 714.52 Times-Italic 6.97 "b"
+
+## subscript
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 707.65 Times-Italic 6.97 "b"
+
+## sqrt
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "L"
+text 77.54 709.24 Type3 9.96 "R"
+draw LineWidth(0.448)
+draw MoveTo(82.421 718.306)
+draw LineTo(89.554 718.306)
+draw StrokePath
+text 83.02 710.04 Times-Italic 9.96 "A"
+text 89.55 710.04 Times-Italic 9.96 "R"
+
+## indexed_root
+page 612.00 x 792.00
+text 72.00 714.12 Times-Italic 5.48 "n"
+text 72.95 709.24 Type3 9.96 "R"
+draw LineWidth(0.448)
+draw MoveTo(77.828 718.306)
+draw LineTo(83.298 718.306)
+draw StrokePath
+text 78.43 710.04 Times-Italic 9.96 "x"
+
+## thin_space
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 78.64 710.04 Times-Italic 9.96 "b"
+
+## operatorname
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "rank"
+text 91.36 710.04 Times-Italic 9.96 "x"
+
+## text
+page 612.00 x 792.00
+text 72.00 710.04 Times-Italic 9.96 "a"
+text 76.98 710.04 Times-Roman 9.96 " center "
+text 106.30 710.04 Times-Italic 9.96 "b"
+
+## inline_math
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Left "
+text 91.09 710.04 Times-Italic 9.96 "x"
+text 95.51 710.04 Times-Roman 9.96 " + "
+text 106.11 710.04 Times-Italic 9.96 "y"
+text 110.53 710.04 Times-Roman 9.96 " Right"
+
+## display_math
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Left"
+text 293.85 688.11 Times-Italic 12.45 "x"
+text 299.38 688.11 Times-Roman 12.45 " + "
+text 312.62 688.11 Times-Italic 12.45 "y"
+text 72.00 672.15 Times-Roman 9.96 "Right"
+
+## eqref
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "See (1)."
+text 295.72 694.08 Times-Italic 9.96 "a"
+text 300.70 694.08 Times-Roman 9.96 " = "
+text 311.30 694.08 Times-Italic 9.96 "b"
+text 528.38 694.08 Times-Roman 9.96 "(1)"
+
+## nonumber
+page 612.00 x 792.00
+text 295.72 706.04 Times-Italic 9.96 "a"
+text 300.70 706.04 Times-Roman 9.96 " = "
+text 311.30 706.04 Times-Italic 9.96 "b"
+text 296.28 690.60 Times-Italic 9.96 "c"
+text 300.70 690.60 Times-Roman 9.96 " = "
+text 311.30 690.60 Times-Italic 9.96 "d"
+text 528.38 690.60 Times-Roman 9.96 "(1)"
+
+## notag
+page 612.00 x 792.00
+text 295.72 706.04 Times-Italic 9.96 "a"
+text 300.70 706.04 Times-Roman 9.96 " = "
+text 311.30 706.04 Times-Italic 9.96 "b"
+text 296.28 690.60 Times-Italic 9.96 "c"
+text 300.70 690.60 Times-Roman 9.96 " = "
+text 311.30 690.60 Times-Italic 9.96 "d"
+text 528.38 690.60 Times-Roman 9.96 "(1)"

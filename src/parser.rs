@@ -54,8 +54,6 @@ struct Parser<'a> {
     bibliography_item: usize,
     current_geometry: Option<crate::article::Geometry>,
     saved_geometry: HashMap<String, crate::article::Geometry>,
-    table_extra: f64,
-    table_stretch: f64,
     footnote_number: usize,
     float: Option<crate::layout::contents::Kind>,
     generated_bibliography: bool,
@@ -64,6 +62,15 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
+    fn row_space(&mut self, style: Style, at: usize) -> Result<f64> {
+        let option = self.input.options()?;
+        if option.is_empty() {
+            Ok(0.)
+        } else {
+            dimension(&option, style.em(), at)
+        }
+    }
+
     fn read_color(&mut self, at: usize) -> Result<crate::color::Rgb> {
         let model = self.input.options()?;
         let value = self.input.argument()?;
@@ -99,9 +106,9 @@ impl Parser<'_> {
     }
     fn nested(&mut self, flow: &mut Flow, style: Style, end: &str, depth: usize) -> Result<()> {
         let previous = self.structure.current.clone();
-        let lengths = (self.table_stretch, self.table_extra);
+        let lengths = (self.article.table_stretch, self.article.table_extra);
         let result = self.scope(flow, style, end, depth);
-        (self.table_stretch, self.table_extra) = lengths;
+        (self.article.table_stretch, self.article.table_extra) = lengths;
         self.structure.current = previous;
         result.map(|_| ())
     }
@@ -491,11 +498,11 @@ impl Parser<'_> {
         let mut columns = Columns::parse(&self.input.argument()?, style.size, at)?;
         columns.long = env == "longtable";
         columns.target = requested;
-        columns.extra = self.table_extra;
+        columns.extra = self.article.table_extra;
         if requested.is_none() && columns.flexible() {
             return Err(Error::new(at, "X columns require tabularx"));
         }
-        columns.stretch = self.table_stretch;
+        columns.stretch = self.article.table_stretch;
         let mut rows = Vec::new();
         let mut cells = Vec::new();
         loop {
@@ -522,7 +529,12 @@ impl Parser<'_> {
                             self.structure.label(self.input.argument()?, at)?;
                             self.input.spaces();
                         }
-                        self.input.eat(r"\\");
+                        if self.input.eat(r"\\") {
+                            let extra = self.row_space(style, at)?;
+                            if extra != 0. {
+                                rows.push(TableRow::Gap(extra));
+                            }
+                        }
                         continue;
                     }
                 }
@@ -678,7 +690,15 @@ impl Parser<'_> {
                 return Err(Error::new(at, "too many cells in table row"));
             }
             if boundary != Boundary::Cell {
-                rows.push(TableRow::Cells(std::mem::take(&mut cells)));
+                let extra = if boundary == Boundary::Row {
+                    self.row_space(style, at)?
+                } else {
+                    0.
+                };
+                rows.push(TableRow::Cells(std::mem::take(&mut cells), extra.max(0.)));
+                if extra < 0. {
+                    rows.push(TableRow::Gap(extra));
+                }
             }
             if boundary == Boundary::End {
                 break;
@@ -745,7 +765,13 @@ impl Parser<'_> {
                 "\\\\" if matches!(end, "tabular" | "longtable" | "tabularx") => {
                     return Ok(Boundary::Row)
                 }
-                "\\\\" => flow.finish_line(Some(style.size)),
+                "\\\\" => {
+                    let extra = self.row_space(style, t.at)?;
+                    flow.finish_line(Some(style.size));
+                    if extra != 0. {
+                        flow.block(Block::Gap(extra));
+                    }
+                }
                 "\\input" => self.input.input_file(t.at, false)?,
                 r"\include" => {
                     flow.block(Block::PageBreak { recto: false });
@@ -753,13 +779,24 @@ impl Parser<'_> {
                 }
                 "~" => flow.text.push(Glyph::new('\u{a0}', style)),
                 "\\hfill" => flow.text.push(Glyph::new('\t', style)),
-                "\\vspace" => {
-                    self.input.eat("*");
-                    flow.block(Block::Gap(dimension(
-                        &self.input.argument()?,
-                        style.size,
-                        t.at,
-                    )?));
+                cmd @ (r"\vspace" | r"\smallskip" | r"\medskip" | r"\bigskip") => {
+                    let mut starred = false;
+                    let pt = 72. / 72.27;
+                    let amount = match cmd {
+                        r"\smallskip" => 3. * pt,
+                        r"\medskip" => 6. * pt,
+                        r"\bigskip" => 12. * pt,
+                        _ => {
+                            starred = self.input.eat("*");
+                            dimension(&self.input.argument()?, style.em(), t.at)?
+                        }
+                    };
+                    let space = crate::layout::VerticalSpace { amount, starred };
+                    if let Some(glyph) = flow.text.iter_mut().rfind(|g| g.c != ' ') {
+                        glyph.adjust_after_line(space);
+                    } else {
+                        flow.block(Block::ExplicitSpace(space));
+                    }
                 }
                 "\\hrule" => {
                     self.input.spaces();
@@ -868,13 +905,6 @@ impl Parser<'_> {
                     self.group(&mut inner, style, depth)?;
                     inner.flush();
                     flow.block(Block::Center(inner.blocks));
-                }
-                r"\medskip" | r"\bigskip" => {
-                    flow.block(Block::Gap(if self.input.text(t) == r"\medskip" {
-                        6.
-                    } else {
-                        12.
-                    }))
                 }
                 r"\tikz" if self.article.tikz => self.circle(flow, style, t.at)?,
                 r"\frametitle" if end == "frame" => {
@@ -1063,37 +1093,18 @@ impl Parser<'_> {
                     flow.block(Block::Geometry(layout));
                 }
                 r"\setlength" => {
-                    self.input.spaces();
-                    let name = if self.input.peek() == "{" {
-                        self.input.argument()?
-                    } else {
-                        let t = self.input.pop()?;
-                        self.input.text(t).to_owned()
-                    };
-                    if name != r"\extrarowheight" {
-                        return Err(Error::new(t.at, "unsupported document length register"));
-                    }
-                    self.table_extra = dimension(&self.input.argument()?, style.size, t.at)?;
+                    let name = self.input.command_name()?;
+                    self.article
+                        .set_length(&name, &self.input.argument()?, style.em(), t.at)?;
                 }
                 r"\renewcommand" => {
-                    let name = self.input.argument()?;
-                    if name == r"\contentsname" {
-                        self.article.contents_name = self.input.argument()?;
-                        continue;
-                    }
-                    if name != r"\arraystretch" {
+                    let name = self.input.command_name()?;
+                    if !self.article.renew_layout_command(&name, self.input, t.at)? {
                         return Err(Error::new(
                             t.at,
                             "unsupported command redefinition in document",
                         ));
                     }
-                    self.table_stretch = self
-                        .input
-                        .argument()?
-                        .parse::<f64>()
-                        .ok()
-                        .filter(|n| n.is_finite() && *n > 0. && *n <= 10.)
-                        .ok_or_else(|| Error::new(t.at, "invalid arraystretch"))?;
                 }
                 r"\appendix" => self.structure.appendix(),
                 r"\pagenumbering" if end == "document" => {
@@ -1592,8 +1603,6 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         bibliography_item: 0,
         current_geometry: None,
         saved_geometry: HashMap::new(),
-        table_extra: 0.,
-        table_stretch: 1.,
         footnote_number: 0,
         float: None,
         generated_bibliography: false,

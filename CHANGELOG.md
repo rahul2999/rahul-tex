@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Vertical skips inside paragraphs follow the line containing the command. Starred skips preserve space at page openings, and explicit skips add to paragraph spacing. Forced line breaks and table, alignment and matrix rows accept a signed extra length. Table row stretch and extra height can also be set in the preamble.
+- Added offline PDF layout checks for individual elements, their interactions and multipage documents. Pull requests run the compiler suite and report changed positions, fonts, drawing operations and link destinations.
+
 - Report and book titles, chapter headings, contents and caption lists now use class font sizes, measured line spacing and the available page area. Contents entries preserve their hierarchy, dotted leaders and page-number alignment.
 - Improved paragraph wrapping with a 12-point Latin Modern text face and punctuation-aware spacing. Sections stay with the following text, and paragraph spacing carries through standard lists. Author–year bibliography entries use hanging indents.
 - Long tables can start in the space left on a page. Table cells reserve room below their final baseline and spanning cells respect their specified vertical rules. Code listings keep their indentation inside centered figures and put line numbers in the margin.
