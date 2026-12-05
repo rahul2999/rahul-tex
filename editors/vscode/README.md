@@ -7,9 +7,29 @@ Edit `.tex` and `.rv` files, check them locally, and open the compiled PDF besid
 1. Use desktop VS Code 1.149 or later with the built-in LaTeX and PDF Preview extensions enabled.
 2. Install the Rahul TeX CLI with support for `check --json` on the extension host. Add it to PATH, or set **Rahul Tex: Executable Path** in your user settings to the absolute path to the executable. In a source checkout, `cargo build --release --locked --offline` creates `target/release/rahul-tex` (`rahul-tex.exe` on Windows).
 3. Choose **Extensions: Install from VSIX…** and select the Rahul TeX VSIX. Open a trusted folder and a saved source file.
-4. Run **Rahul TeX: Build and Preview** from the editor title bar or Command Palette. It saves your source, builds a sibling PDF, and opens the actual PDF in VS Code’s viewer. Run the command again to refresh it. A failed build leaves the last successful PDF available and reports the error in Problems.
+4. Run **Rahul TeX: Build and Preview** from the editor title bar or Command Palette. It saves your source, builds a sibling PDF, and opens the actual PDF in VS Code’s viewer. Run the command again to refresh it, or enable automatic preview updates below. A failed build leaves the last successful PDF available and reports the error in Problems.
 
 After a build or check, the extension remembers which open project read each chapter. For a chapter shared by several documents, or to select a main file before the first build, run **Rahul TeX: Select Main Document** once in the workspace folder. This sets `rahulTex.mainFile` to a folder-relative path. Clear that setting to build independent documents directly. The compiler searches beside the main document first, then under the workspace folder.
+
+## Refresh a preview on save
+
+Open a PDF with **Rahul TeX: Build and Preview**, then enable **Rahul Tex: Rebuild Preview On Save** in Settings for the workspace. You can also add this to the workspace settings file.
+
+```json
+{
+  "rahulTex.rebuildPreviewOnSave": true
+}
+```
+
+Saving the main source or a known included project input rebuilds each open preview that uses it. Rapid saves are grouped. The PDF refreshes beside your source and focus stays in the editor. A failed build keeps the last successful PDF and reports the error in Problems. Close a preview to stop rebuilding it on save.
+
+The default is manual preview refresh with compiler checks on save. You can use automatic preview refresh independently of `rahulTex.checkOnSave`.
+
+## Build status and troubleshooting
+
+During a manual build or check, click **Building PDF** or **Checking TeX** in the status bar or run **Rahul TeX: Cancel Compilation** from the Command Palette. After an edit, click **PDF out of date** to rebuild the open preview.
+
+Use **Show Problems** on a failed build to jump to the diagnostics. If VS Code cannot run the compiler, choose **Configure CLI** and set `rahulTex.executablePath` to the executable on the extension host. **Rahul TeX: Show Output** opens the local log with compiler errors and the paths of successful manual builds.
 
 ## Linting
 

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const vscode = require('vscode');
 
 async function until(predicate, description) {
@@ -61,6 +62,48 @@ exports.run = async () => {
   assert.notDeepEqual(await fs.readFile(pdf), first);
   await until(() => diagnostics().length === 0, 'stale diagnostics to clear');
   assert.equal(previewTabs().length, 1);
+  const expectedDir = path.join(root, 'expected');
+  await fs.mkdir(expectedDir);
+  const latestText = 'Both previews show this revision.';
+  await fs.writeFile(path.join(expectedDir, 'main.tex'), tex);
+  await fs.writeFile(path.join(expectedDir, 'chapter.tex'), latestText);
+  execFileSync(process.env.RAHUL_TEX_HOST_TEST_CLI, ['build', 'main.tex'], { cwd: expectedDir });
+  const expectedPdf = await fs.readFile(path.join(expectedDir, 'main.pdf'));
+  await settings.update('rebuildPreviewOnSave', true, vscode.ConfigurationTarget.Workspace);
+  await settings.update('checkOnSave', false, vscode.ConfigurationTarget.Workspace);
+  const secondMain = Uri.file(path.join(edition, 'other.tex'));
+  const secondPdf = path.join(edition, 'other.pdf');
+  await fs.writeFile(secondMain.fsPath, tex);
+  await commands.executeCommand('rahulTex.buildPreview', secondMain);
+  const otherTabs = () => window.tabGroups.all.flatMap(g => g.tabs).filter(t =>
+    t.input instanceof vscode.TabInputCustom && path.relative(t.input.uri.fsPath, secondPdf) === '');
+  await until(() => otherTabs().length === 1, 'second project preview');
+  await window.showTextDocument(chapter, vscode.ViewColumn.One);
+  const changeChapter = async text => {
+    assert.ok(await editor.edit(e => e.replace(chapter.lineAt(0).range, text)));
+    assert.ok(await chapter.save());
+  };
+  await changeChapter('First revision.');
+  await changeChapter(latestText);
+  await until(async () => {
+    return expectedPdf.equals(await fs.readFile(pdf)) && expectedPdf.equals(await fs.readFile(secondPdf));
+  }, 'both open projects to rebuild after saving their shared chapter');
+  const good = await fs.readFile(pdf);
+  assert.equal(window.activeTextEditor.document.uri.toString(), child.toString());
+  assert.equal(previewTabs().length, 1);
+
+  await changeChapter('\\unknowncommand');
+  await until(() => diagnostics().filter(d => d.source === 'Rahul TeX').length === 2, 'errors from both open projects');
+  assert.deepEqual(await fs.readFile(pdf), good);
+  assert.deepEqual(await fs.readFile(secondPdf), good);
+  await window.tabGroups.close(otherTabs());
+  await until(() => otherTabs().length === 0, 'second preview to close');
+  await changeChapter('Only the open preview should change.');
+  await until(async () => !(await fs.readFile(pdf)).equals(good), 'remaining preview to recover');
+  assert.deepEqual(await fs.readFile(secondPdf), good);
+  assert.equal(otherTabs().length, 0);
+  assert.equal(window.activeTextEditor.document.uri.toString(), child.toString());
+
   await settings.update('mainFile', 'edition/survey.rv', vscode.ConfigurationTarget.Workspace);
   await commands.executeCommand('rahulTex.check');
   assert.ok(!languages.getDiagnostics(main).some(d => d.severity === vscode.DiagnosticSeverity.Error));
@@ -70,5 +113,17 @@ exports.run = async () => {
   await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_CLI, vscode.ConfigurationTarget.Global);
   await commands.executeCommand('rahulTex.check');
   assert.equal(languages.getDiagnostics(main).length, 0);
-  console.log('PASS: .rv/.tex language, check, preview, live lint, chapter errors, recovery and tab reuse');
+  // A slow executable lets the real command be canceled deterministically on every OS.
+  await fs.writeFile(path.join(root, 'check'), "require('node:fs').writeFileSync('started', ''); setTimeout(() => {}, 15000);");
+  await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_NODE, vscode.ConfigurationTarget.Global);
+  await window.showTextDocument(source, vscode.ViewColumn.One);
+  const checking = commands.executeCommand('rahulTex.check', main);
+  await until(() => fs.stat(path.join(root, 'started')).then(() => true, () => false), 'slow check to start');
+  await commands.executeCommand('rahulTex.cancelCompilation');
+  await checking;
+  assert.equal(languages.getDiagnostics(main).length, 0);
+  await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_CLI, vscode.ConfigurationTarget.Global);
+  await commands.executeCommand('rahulTex.buildPreview', main);
+  assert.equal(previewTabs().length, 1);
+  console.log('PASS: manual commands, live diagnostics, shared-input save builds, preview focus, cancellation and recovery');
 };
