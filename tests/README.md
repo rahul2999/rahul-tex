@@ -1,5 +1,7 @@
 # Test plan
 
+Run `cargo test --locked --offline` for the implemented compiler subset. The tables below include planned first-release coverage.
+
 ## First-release CLI
 
 | Scenario | Expected result |
@@ -8,8 +10,8 @@
 | Build from another directory with spaces and non-ASCII characters in the source and output paths | The CLI resolves relative inputs and images from the source directory and writes the PDF to the requested output directory. |
 | Break an included chapter after a successful build | The CLI exits nonzero, reports the included file and line when available, and leaves the previous PDF byte-for-byte unchanged. |
 | Build with `--json` | Standard output contains one valid result on success and on failure. Progress and compiler logs go to standard error. |
-| Exercise missing compiler, project file, font, package, and unwritable output cases | Each failure shows the relevant category and an actionable message when the cause is known. |
-| Run `doctor` and exercise cold and warm caches with `--offline` | The diagnostic command reports local setup without network access. Offline builds succeed with a prepared cache and explain missing resources with an empty cache. |
+| Exercise unsupported commands and packages, missing project files and fonts, and unwritable output | Each failure has an actionable diagnostic when the cause is known. Unsupported source constructs identify the affected file and line. |
+| Run `doctor` and build the examples on a clean machine with networking disabled | The diagnostic command reports local capabilities. The CLI builds both formats without downloading resources or requiring a separate TeX installation. |
 
 ## Overleaf ZIP import
 
@@ -33,4 +35,4 @@
 
 - Before publishing, exercise the example build and artifact steps in release CI with the packaged release candidate and its checksum. After publishing, run the documented workflow in a test repository against the pinned public release on a push and a fork pull request without repository secrets. Verify the PDF artifact and confirm that a broken build fails the check.
 - Run CLI tests and clean-install smoke tests for the packaged binaries on macOS arm64 and x64, Linux x64, and Windows x64. Install the VSIX in desktop VS Code on macOS, Linux, and Windows and exercise build, preview, and failure recovery. Record the combinations actually tested.
-- Use the same representative ZIP fixture for the terminal, VS Code, and CI acceptance checks. Keep routine tests independent of live package downloads where practical.
+- Use the same representative ZIP fixture for the terminal, VS Code, and CI acceptance checks. Run routine compiler tests without network access.

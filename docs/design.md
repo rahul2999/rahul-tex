@@ -4,13 +4,19 @@ Rahul TeX builds existing LaTeX projects locally. The terminal, VS Code, and Git
 
 ## First release
 
+### Standalone compiler
+
+Implement the LaTeX-to-PDF pipeline in Rust within Rahul TeX. Own source parsing, command and macro handling, layout, pagination, and diagnostics. Use libraries for focused tasks such as font handling, image decoding, and writing PDF objects. The CLI ships the resources needed by its supported subset and compiles offline without installing or invoking another TeX tool.
+
+Start with a documented subset of ordinary LaTeX. The first build milestone is a readable PDF from the example document, including its section, inline formatting, and displayed equation. Extend coverage through representative fixtures for multi-file documents, images, and basic citations. Publish the supported commands and environments. Report unsupported constructs at their source location and fail the build so an incomplete PDF does not replace the previous result.
+
 ### Build and diagnose
 
 - `rahul-tex build <source>` accepts saved UTF-8 `.tex` and `.rv` files. Both contain ordinary LaTeX and use the same compiler. Use `.tex` in shared project examples and keep `.rv` available as an optional alias.
-- Use the pinned Tectonic engine with shell escape disabled. Resolve relative inputs and images from the main file's directory, even when the CLI starts elsewhere. Report downloads when the package cache is missing resources. Offer `--offline` to use only local resources and explain how to prepare the cache before going offline.
+- Resolve relative inputs and images from the main file's directory, even when the CLI starts elsewhere. Keep shell escape disabled and require no network access to build supported documents.
 - Write `<stem>.pdf` beside the source by default. Accept `--output-dir` for CI and other workflows that keep outputs separate. Build into a temporary directory on the destination filesystem and replace the PDF only after success. A failed build exits nonzero and leaves the previous PDF intact.
-- Show the build error first and a suggested action when the cause is known. Distinguish an unavailable compiler, a missing project file or font, a package download or offline cache failure, a LaTeX error, and an output write failure. Include the file and line when the compiler supplies them. Make the compiler log available for troubleshooting.
-- Offer `rahul-tex doctor` to check compiler discovery, report the CLI and engine versions, and show the package cache location. Keep this check local and free of network requests.
+- Show the build error first and a suggested action when the cause is known. Distinguish unsupported commands or packages, missing project files or fonts, malformed LaTeX, and output write failures. Include the file and line when the compiler supplies them. Make the compiler log available for troubleshooting.
+- Offer `rahul-tex doctor` to report the CLI version, the supported LaTeX features, and the availability of required bundled resources. Keep this check local and free of network requests.
 - With `--json`, emit one documented result on standard output with success or failure, the PDF path on success, and diagnostics with a category, message, and available file, line, and suggested action. Send progress and compiler logs to standard error. Document the result format and exit codes for editor and CI integrations.
 
 ### Import an Overleaf source ZIP
@@ -18,7 +24,7 @@ Rahul TeX builds existing LaTeX projects locally. The terminal, VS Code, and Git
 - Use `rahul-tex import <archive.zip> --into <new-directory>` to extract a source ZIP locally. Preserve relative paths for chapters, images, bibliography files, and custom classes or styles. The extracted folder remains usable with other LaTeX tools.
 - Reject unsafe paths, symlinks, conflicting file names, and archives that exceed documented size or entry limits. Stage extraction and publish it only on success. Require a new destination, and leave existing files untouched.
 - Show likely root documents after extraction. When several are plausible, list them so the user can choose which source to pass to `build`. Import leaves compilation to an explicit build command.
-- Walk users through download, import, build, and manual ZIP upload when sharing changes back. Document how to identify the compiler and TeX Live version selected in Overleaf and explain that import does not carry those settings over. Point users to engine and template compatibility notes when a project needs a different toolchain.
+- Walk users through download, import, build, and manual ZIP upload when sharing changes back. Explain that import preserves source files and assets. Building an imported project depends on the commands and packages it uses. Document representative supported projects and how to interpret an unsupported-feature diagnostic.
 
 ### Preview in VS Code
 
@@ -45,12 +51,12 @@ Rahul TeX builds existing LaTeX projects locally. The terminal, VS Code, and Git
 | GitHub project setup and sync | Open a GitHub repository by URL, connect an existing local project to a remote, and show branch and ahead/behind status in VS Code. Offer explicit pull and push through the existing Git integration. Preview changes, surface conflicts in the diff editor, and preserve local edits. Repository creation or publishing requires an explicit user action. |
 | Build on save and CLI watch | Rebuild when the main file, included chapters, bibliography, or assets change. Debounce saves, avoid overlapping builds for the same target, and keep the last good preview. |
 | Source and PDF navigation | Add SyncTeX so users can jump from source to PDF and back. Verify navigation from included chapters as well as the main file. |
-| Compiler compatibility | Add an explicit `latexmk` backend for projects that need an installed pdfLaTeX, LuaLaTeX, or Biber workflow. Report the selected engine and version. Publish a tested template and engine matrix and add engine-specific diagnostics. |
+| Compiler compatibility | Expand Rahul TeX's support for LaTeX commands, packages, math, and bibliography features. Add fixtures for specific documents and update the compatibility guide as each feature lands. |
 | Source ZIP export | Package source files and assets for Overleaf upload or sharing. Preview the file list and exclude credentials, Git metadata, and generated output by default. |
 | More distribution and editor integrations | Add a tested extension listing and package-manager installs, then document additional editor and remote environments as they are verified. |
 
 ## Implementation order
 
-1. Build the CLI and test the file, error, cache, and PDF replacement behavior.
+1. Build the Rust compiler and CLI. Compile the example as both `.tex` and `.rv`, test unsupported-feature diagnostics, and verify that failed builds preserve the existing PDF.
 2. Add ZIP import, the GitHub Actions example, and the shared multi-file fixture.
 3. Connect the VS Code preview and verify the first-release workflow on the supported platforms.

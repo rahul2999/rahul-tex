@@ -1,0 +1,242 @@
+//! Choose a sequence of breaks for a whole paragraph. The first pass uses
+//! word spaces and visible hyphens. The second also tries dictionary hyphens.
+use super::{Face, Glyph};
+use crate::hyphenation;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Space,
+    VisibleHyphen,
+    DictionaryHyphen,
+    End,
+}
+
+#[derive(Clone, Copy)]
+struct Break {
+    end: usize,
+    next: usize,
+    kind: Kind,
+}
+impl Break {
+    fn hyphenated(self) -> bool {
+        matches!(self.kind, Kind::VisibleHyphen | Kind::DictionaryHyphen)
+    }
+}
+
+pub(super) struct Line {
+    pub start: usize,
+    pub end: usize,
+    pub insert_hyphen: bool,
+}
+
+fn opportunities(text: &[Glyph], dictionary: bool) -> Vec<Break> {
+    let mut breaks = vec![Break {
+        end: 0,
+        next: 0,
+        kind: Kind::Space,
+    }];
+    let mut i = 0;
+    while i < text.len() {
+        let start = i;
+        let g = text[i];
+        i += 1;
+        if g.c == ' ' {
+            while i < text.len() && text[i].c == ' ' {
+                i += 1;
+            }
+            if i < text.len() && start > 0 {
+                breaks.push(Break {
+                    end: start,
+                    next: i,
+                    kind: Kind::Space,
+                });
+            }
+        } else if g.c == '-' && !g.in_math && i < text.len() && text[i].c != ' ' {
+            breaks.push(Break {
+                end: i,
+                next: i,
+                kind: Kind::VisibleHyphen,
+            });
+        } else if dictionary && g.c.is_ascii_alphabetic() {
+            while i < text.len() && text[i].c.is_ascii_alphabetic() {
+                i += 1;
+            }
+            let word = &text[start..i];
+            if word.len() < 5
+                || g.style.face == Face::Mono
+                || !word.iter().all(|c| !c.in_math && c.style == g.style)
+                || word[1..].iter().any(|c| c.c.is_ascii_uppercase())
+            {
+                continue;
+            }
+            let lower: Vec<_> = word
+                .iter()
+                .map(|g| g.c.to_ascii_lowercase() as u8)
+                .collect();
+            for pos in hyphenation::positions(&lower) {
+                breaks.push(Break {
+                    end: start + pos,
+                    next: start + pos,
+                    kind: Kind::DictionaryHyphen,
+                });
+            }
+        }
+    }
+    breaks.push(Break {
+        end: text.len(),
+        next: text.len(),
+        kind: Kind::End,
+    });
+    breaks
+}
+
+#[derive(Clone, Copy, Default)]
+struct Measure {
+    width: f64,
+    spaces: f64,
+    fills: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Path {
+    cost: f64,
+    previous: usize,
+    fitness: usize,
+}
+
+fn best_path(
+    text: &[Glyph],
+    sums: &[Measure],
+    width: f64,
+    breaks: &[Break],
+    tolerance: f64,
+    emergency_stretch: f64,
+) -> Option<Vec<Line>> {
+    // Keep the best route into each spacing class: a subsequent line can
+    // favor a slightly costlier predecessor with more similar spacing.
+    let mut routes = vec![[None; 4]; breaks.len()];
+    routes[0][1] = Some(Path {
+        cost: 0.,
+        previous: 0,
+        fitness: 1,
+    });
+    for (i, &from) in breaks.iter().enumerate() {
+        let incoming = routes[i];
+        if incoming.iter().all(Option::is_none) {
+            continue;
+        }
+        let start = sums[from.next];
+        for (j, &to) in breaks.iter().enumerate().skip(i + 1) {
+            let end = sums[to.end];
+            let natural = end.width - start.width;
+            let spaces = end.spaces - start.spaces;
+            if natural - spaces / 3. > width + 1e-8 {
+                break;
+            }
+            let hyphen = if to.kind == Kind::DictionaryHyphen {
+                Glyph::new('-', text[to.end - 1].style).width()
+            } else {
+                0.
+            };
+            let delta = width - natural - hyphen;
+            let unbounded_stretch = to.kind == Kind::End || end.fills > start.fills;
+            let ratio = if (delta >= 0. && unbounded_stretch) || delta.abs() < 1e-8 {
+                0.
+            } else if delta < 0. {
+                delta / (spaces / 3.)
+            } else {
+                delta / (spaces / 2. + emergency_stretch)
+            };
+            let badness = (100. * ratio.abs().powi(3)).round().min(10_000.);
+            if ratio < -1. || badness > tolerance {
+                continue;
+            }
+            let fitness: usize = if ratio < -0.5 {
+                0
+            } else if ratio <= 0.5 {
+                1
+            } else if ratio <= 1. {
+                2
+            } else {
+                3
+            };
+            let mut demerits = (10. + badness).powi(2);
+            if to.hyphenated() {
+                demerits += 50.0_f64.powi(2);
+            }
+            if from.hyphenated() && to.hyphenated() {
+                demerits += 10_000.;
+            }
+            if from.hyphenated() && to.kind == Kind::End {
+                demerits += 5_000.;
+            }
+            for (previous_fitness, route) in incoming.iter().enumerate() {
+                if let Some(route) = route {
+                    let change = if fitness.abs_diff(previous_fitness) > 1 {
+                        10_000.
+                    } else {
+                        0.
+                    };
+                    let cost = route.cost + demerits + change;
+                    if routes[j][fitness].is_none_or(|old| cost < old.cost) {
+                        routes[j][fitness] = Some(Path {
+                            cost,
+                            previous: i,
+                            fitness: previous_fitness,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    let mut j = breaks.len() - 1;
+    let mut route = routes[j]
+        .iter()
+        .flatten()
+        .min_by(|a, b| a.cost.total_cmp(&b.cost))
+        .copied()?;
+    let mut lines = Vec::new();
+    while j > 0 {
+        let i = route.previous;
+        lines.push(Line {
+            start: breaks[i].next,
+            end: breaks[j].end,
+            insert_hyphen: breaks[j].kind == Kind::DictionaryHyphen,
+        });
+        j = i;
+        route = routes[j][route.fitness]?;
+    }
+    lines.reverse();
+    Some(lines)
+}
+
+pub(super) fn paragraph(text: &[Glyph], width: f64) -> Option<Vec<Line>> {
+    let mut running = Measure::default();
+    let mut sums = vec![running];
+    for g in text {
+        let advance = g.width();
+        running.width += advance;
+        if g.c == ' ' {
+            running.spaces += advance;
+        }
+        if g.c == '\t' {
+            running.fills += 1;
+        }
+        sums.push(running);
+    }
+    let plain = opportunities(text, false);
+    if let Some(lines) = best_path(text, &sums, width, &plain, 100., 0.) {
+        return Some(lines);
+    }
+    let with_hyphens = opportunities(text, true);
+    best_path(text, &sums, width, &with_hyphens, 200., 0.).or_else(|| {
+        best_path(
+            text,
+            &sums,
+            width,
+            &with_hyphens,
+            10_000.,
+            text[0].style.size,
+        )
+    })
+}

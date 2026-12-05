@@ -1,17 +1,35 @@
 # Rahul TeX
 
-Rahul TeX is a planned Rust command-line tool that compiles LaTeX to PDF locally. Use it directly in a terminal or through a VS Code extension that builds and previews the PDF beside your source.
+Rahul TeX is a standalone Rust CLI that compiles a small subset of LaTeX to selectable-text PDFs. Both `.tex` and `.rv` use the same compiler. It runs offline and has no external TeX engine or package dependencies.
 
-## Planned usage
+## Build and run
+
+From the repository root, with a current stable Rust toolchain installed:
 
 ```sh
-rahul-tex build report.tex
-rahul-tex build notes.rv
+cargo build --release --locked --offline
+./target/release/rahul-tex build examples/hello.tex
+./target/release/rahul-tex build examples/hello.rv
 ```
 
-A `.rv` file contains ordinary LaTeX, just like a `.tex` file. Both go through the same compiler. By default, the CLI writes the PDF beside the source with the same base name, such as `notes.pdf`. In VS Code, **Rahul TeX: Build and Preview** will run the same CLI and show the generated PDF.
+Each command writes `examples/hello.pdf`. Pass another source path to write a PDF beside that file. Build errors go to standard error and return a nonzero exit code. A failed build preserves the previous PDF.
 
-The CLI and extension are in planning. Downloadable builds will be available through [GitHub Releases](https://github.com/rahul2999/rahul-tex/releases).
+## Supported LaTeX
+
+Use the same source syntax in `.tex` and `.rv` files.
+
+| Feature | Supported syntax |
+| --- | --- |
+| Article setup | `article` with `10pt`, `11pt`, or `12pt` and `a4paper` or `letterpaper`. The default is 12 pt on US Letter. Use `geometry` for individual margins or a common `margin`. |
+| Text | Blank-line paragraphs, explicit line breaks, unnumbered sections, bold, italic, monospace, scoped size changes, printable ASCII, and the typographic apostrophe. |
+| Layout | `itemize` lists, `\setlist[itemize]` spacing and margins, `\setstretch`, `\vspace`, `\hrule`, and `\hfill`. Two top-aligned minipages separated by `\hfill` can share a row when their fractions of `\textwidth` fit. |
+| Macros | Preamble `\newcommand` definitions with up to nine required braced arguments, including nested calls. |
+| Links | `\href{target}{label}` for HTTP, HTTPS, email, and telephone links. `\hypersetup` sets PDF title, author, and link colors. `\definecolor` accepts six-digit HTML colors. |
+| Math | Inline `$...$` and display `\[...\]` support letters, digits, parentheses, basic arithmetic, alphanumeric superscripts, and `\geq`. |
+
+The compiler implements these features directly. It accepts declarations for `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8), `lmodern`, `fontawesome5`, and `pdfpages`. With `\usepackage{lmodern}`, the CLI embeds the Latin Modern faces used by the document. Other articles use standard PDF fonts. The compiler chooses line breaks across each paragraph using adjustable word spacing. It tries whole words first and uses bundled US English hyphenation patterns when needed. Vertical layout accounts for glyph heights, descenders, and signed skips. The four supported Font Awesome icons render as vector artwork. External package loading, PDF inclusion, and general Unicode typesetting are outside the current subset.
+
+Run `cargo test --locked --offline` to check both input formats and the PDF output.
 
 ## Explore the repository
 
@@ -23,4 +41,4 @@ The CLI and extension are in planning. Downloadable builds will be available thr
 - [Security policy](SECURITY.md) explains how to report vulnerabilities privately.
 - [Changelog](CHANGELOG.md) tracks user-visible changes.
 
-Rahul TeX is licensed under the [MIT License](LICENSE).
+Rahul TeX code is licensed under the [MIT License](LICENSE). Run `rahul-tex --licenses` for the bundled font, icon, and hyphenation notices.

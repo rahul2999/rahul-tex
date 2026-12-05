@@ -24,7 +24,7 @@ Before any push, show the user the exact changes or commits, the checks you ran,
 ## Project conventions
 
 - Keep work specific to Rahul TeX. Do not consult, cite, or link to other projects as references or examples. Describe dependencies when needed to explain how Rahul TeX builds or runs.
-- Keep compilation local and owned by the CLI. Have the VS Code extension call the same CLI for builds and previews. Follow the design in [docs/design.md](docs/design.md) and reuse existing components before adding dependencies or configuration.
+- Build and maintain the compiler in Rahul TeX. Use libraries for focused tasks such as font handling, image decoding, and PDF serialization. Keep the released CLI self-contained. Do not bundle, invoke, or delegate compilation to another complete compiler, typesetter, or TeX distribution. Have the VS Code extension call the Rahul TeX CLI for builds and previews. Follow the design in [docs/design.md](docs/design.md) and reuse existing components before adding dependencies or configuration.
 - Treat `.rv` as plain-text LaTeX. Resolve relative inputs from the source directory and preserve the last successful PDF if compilation fails.
 - Keep shell escape disabled. Treat documents and compiler output as untrusted input, and follow [SECURITY.md](SECURITY.md) for private vulnerability reports.
 - Update user-facing documentation and the [changelog](CHANGELOG.md) when behavior changes. Keep generated build output, local settings, and credentials out of Git.
