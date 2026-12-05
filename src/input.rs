@@ -162,8 +162,6 @@ impl Input {
 
     fn load_source(&mut self, path: &Path, at: usize, chapter_include: bool) -> Result<()> {
         let resolved = self.project_file(path, at)?;
-        let read_error =
-            |err: std::io::Error| Error::new(at, format!("input {}: {err}", path.display()));
         if self.active.iter().any(|file| file.path == resolved) {
             return Err(Error::new(
                 at,
@@ -173,8 +171,36 @@ impl Input {
         if self.active.len() >= 64 || self.sources.len() >= 4096 {
             return Err(Error::new(at, "input file limit exceeded"));
         }
+        let start = self.read_source(&resolved, at)?;
+        self.active.push(ActiveFile {
+            parent_tokens: self.stack.len(),
+            path: resolved,
+            chapter_include,
+        });
+        if chapter_include {
+            self.stack.push(Token {
+                at,
+                length: CLEAR_PAGE,
+            });
+        }
+        self.stack.extend(Self::lex(&self.text[start..], start));
+        Ok(())
+    }
+
+    pub fn database(&mut self, path: &Path, at: usize) -> Result<(&str, usize)> {
+        let resolved = self.project_file(path, at)?;
+        let start = self.read_source(&resolved, at)?;
+        Ok((&self.text[start..], start))
+    }
+
+    fn read_source(&mut self, resolved: &Path, at: usize) -> Result<usize> {
+        if self.sources.len() >= 4096 {
+            return Err(Error::new(at, "input file limit exceeded"));
+        }
+        let read_error =
+            |err: std::io::Error| Error::new(at, format!("input {}: {err}", resolved.display()));
         let mut body = String::new();
-        File::open(&resolved)
+        File::open(resolved)
             .map_err(read_error)?
             .take(self.input_budget as u64 + 1)
             .read_to_string(&mut body)
@@ -189,23 +215,11 @@ impl Input {
         self.text.push('\n'); // Separate file ranges even when a source is empty.
         let start = self.text.len();
         self.sources.push(Source {
-            path: resolved.clone(),
+            path: resolved.to_owned(),
             start,
         });
-        self.active.push(ActiveFile {
-            parent_tokens: self.stack.len(),
-            path: resolved,
-            chapter_include,
-        });
-        if chapter_include {
-            self.stack.push(Token {
-                at,
-                length: CLEAR_PAGE,
-            });
-        }
-        self.stack.extend(Self::lex(&body, start));
         self.text.push_str(&body);
-        Ok(())
+        Ok(start)
     }
 
     fn lex(source: &str, base: usize) -> Vec<Token> {
@@ -341,16 +355,34 @@ impl Input {
     pub fn argument(&mut self) -> Result<String> {
         Ok(self.group()?.into_iter().map(|t| self.text(t)).collect())
     }
-    pub fn options(&mut self) -> Result<String> {
+    pub fn optional_tokens(&mut self) -> Result<Vec<Token>> {
         self.spaces();
-        let mut options = String::new();
+        let mut tokens = Vec::new();
         if self.eat("[") {
-            while !self.eat("]") {
-                let token = self.pop()?;
-                options.push_str(self.text(token));
+            let mut depth = 0usize;
+            loop {
+                let t = self.pop()?;
+                match self.text(t) {
+                    "]" if depth == 0 => break,
+                    "{" => depth += 1,
+                    "}" => {
+                        depth = depth.checked_sub(1).ok_or_else(|| {
+                            Error::new(t.at, "unmatched brace in optional argument")
+                        })?
+                    }
+                    _ => (),
+                }
+                tokens.push(t);
             }
         }
-        Ok(options)
+        Ok(tokens)
+    }
+    pub fn options(&mut self) -> Result<String> {
+        Ok(self
+            .optional_tokens()?
+            .into_iter()
+            .map(|t| self.text(t))
+            .collect())
     }
     pub fn push_group(&mut self, tokens: &[Token], at: usize) -> Result<()> {
         self.expansion_budget = self

@@ -17,6 +17,7 @@ impl Class {
     }
 }
 pub struct Article {
+    pub bib_order: crate::bibliography::Order,
     pub class: Class,
     pub fields: HashMap<String, Vec<Token>>,
     pub graphics: bool,
@@ -49,6 +50,7 @@ impl Default for Article {
     fn default() -> Self {
         Self {
             class: Class::Article,
+            bib_order: Default::default(),
             fields: HashMap::new(),
             recto_chapters: false,
             graphics: false,
@@ -238,6 +240,9 @@ impl Article {
                         return Err(Error::new(t.at, "unsupported LaTeX format requirement"));
                     }
                 }
+                "\\bibliographystyle" => {
+                    self.bib_order = crate::bibliography::Order::parse(i, t.at)?
+                }
                 "\\ProvidesPackage" => {
                     i.group()?;
                     i.options()?;
@@ -248,6 +253,7 @@ impl Article {
                     for name in names.split(',').map(str::trim) {
                         match name {
                             "graphicx" if opts.is_empty() => self.graphics = true,
+                            "amsmath" if opts.is_empty() => (),
                             "geometry" => self.geometry(&opts, t.at)?,
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),
                             "lmodern" if opts.is_empty() => self.latin_modern = true,

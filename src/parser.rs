@@ -1,3 +1,4 @@
+mod math;
 use crate::article::{dimension, Article, Class, Macro};
 use crate::input::{Error, Input, Result};
 use crate::layout::{Block, Face, Glyph, Style};
@@ -46,6 +47,7 @@ struct Parser<'a> {
     structure: crate::structure::Structure,
     enumerations: Vec<usize>,
     bibliography_item: usize,
+    bib: crate::bibliography::Bibliography,
     macros: HashMap<String, Macro>,
 }
 
@@ -138,65 +140,24 @@ impl Parser<'_> {
         flow.block(Block::Gap(6.));
         Ok(())
     }
-    fn math(&mut self, end: &str, style: Style) -> Result<Vec<Glyph>> {
-        let mut out = vec![];
-        let mut has_base = false;
-        let mut braces = 0usize;
-        loop {
-            self.input.spaces();
-            let t = self.input.pop()?;
-            if self.input.text(t) == end && braces == 0 {
-                return Ok(out);
-            }
-            match self.input.text(t) {
-                "{" => braces += 1,
-                "}" if braces > 0 => braces -= 1,
-                op @ ("^" | "_") if has_base => {
-                    let lowered = op == "_";
-                    let braced = self.input.eat("{");
-                    loop {
-                        let t = self.input.pop()?;
-                        let c = self
-                            .input
-                            .text(t)
-                            .chars()
-                            .next()
-                            .filter(|c| c.is_ascii_alphanumeric())
-                            .ok_or_else(|| {
-                                Error::new(t.at, "expected an alphanumeric math script")
-                            })?;
-                        let mut g = Glyph::math(c, style);
-                        g.script = if lowered {
-                            crate::layout::Script::Sub
-                        } else {
-                            crate::layout::Script::Super
-                        };
-                        out.push(g);
-                        if !braced || self.input.eat("}") {
-                            break;
-                        }
-                    }
-                    has_base = false;
-                }
-                "=" | "+" | "-" | "*" | "/" | "<" | ">" => {
-                    for c in [' ', self.input.text(t).chars().next().unwrap(), ' '] {
-                        out.push(Glyph::math(c, style));
-                    }
-                    has_base = false;
-                }
-                "\\geq" => {
-                    out.push(Glyph::math('≥', style));
-                    has_base = false;
-                }
-                s if s.len() == 1
-                    && (s.as_bytes()[0].is_ascii_alphanumeric() || "().".contains(s)) =>
-                {
-                    out.push(Glyph::math(s.as_bytes()[0] as char, style));
-                    has_base = true;
-                }
-                _ => return Err(Error::new(t.at, "unsupported syntax in math")),
-            }
-        }
+    fn bibliography_heading(&mut self, flow: &mut Flow, style: Style) {
+        flow.flush();
+        let heading = if self.article.class.chapters() {
+            flow.block(Block::PageBreak {
+                recto: self.article.recto_chapters,
+            });
+            "Bibliography"
+        } else {
+            "References"
+        };
+        let heading_style = Style {
+            face: Face::Bold,
+            size: style.size * 1.65,
+            ..style
+        };
+        flow.text
+            .extend(heading.chars().map(|c| Glyph::new(c, heading_style)));
+        flow.flush();
     }
 
     fn table(&mut self, style: Style, depth: usize, at: usize) -> Result<Block> {
@@ -401,12 +362,36 @@ impl Parser<'_> {
                     self.heading(flow, style, depth, 3)?
                 }
                 r"\label" => self.structure.label(self.input.argument()?, t.at)?,
-                r"\ref" => {
+                cmd @ (r"\ref" | r"\eqref") => {
+                    let parentheses = cmd == r"\eqref";
+                    if parentheses {
+                        flow.text.push(Glyph::new('(', style));
+                    }
                     self.structure
                         .reference(Target::Heading(self.input.argument()?), t.at);
                     flow.text.push(Glyph::new('\0', style));
+                    if parentheses {
+                        flow.text.push(Glyph::new(')', style));
+                    }
+                }
+                r"\bibliographystyle" => {
+                    self.article.bib_order = crate::bibliography::Order::parse(self.input, t.at)?
+                }
+                r"\bibliography" => {
+                    self.bib.load(self.input, t.at, style)?;
+                    self.bibliography_heading(flow, style);
+                    flow.block(Block::Bibliography);
+                }
+                r"\nocite" => {
+                    for key in self.input.argument()?.split(',').map(str::trim) {
+                        if key.is_empty() {
+                            return Err(Error::new(t.at, "expected a citation key"));
+                        }
+                        self.bib.request(key, t.at);
+                    }
                 }
                 r"\cite" => {
+                    let note = self.input.optional_tokens()?;
                     let keys = self.input.argument()?;
                     flow.text.push(Glyph::new('[', style));
                     for (i, key) in keys.split(',').map(str::trim).enumerate() {
@@ -417,9 +402,16 @@ impl Parser<'_> {
                             flow.text.push(Glyph::new(',', style));
                             flow.space(style);
                         }
+                        self.bib.request(key, t.at);
                         self.structure
                             .reference(Target::Citation(key.to_owned()), t.at);
                         flow.text.push(Glyph::new('\0', style));
+                    }
+                    if !note.is_empty() {
+                        flow.text.push(Glyph::new(',', style));
+                        flow.space(style);
+                        self.input.push_group(&note, t.at)?;
+                        self.nested(flow, style, "}", depth + 1)?;
                     }
                     flow.text.push(Glyph::new(']', style));
                 }
@@ -500,6 +492,9 @@ impl Parser<'_> {
                     let env = self.input.argument()?;
                     let mut inner = Flow::default();
                     match env.as_str() {
+                        "align" | "align*" | "equation" | "equation*" => {
+                            flow.block(Block::Equations(self.equations(&env, style, 0)?))
+                        }
                         "frame" if self.article.class == Class::Beamer && end == "document" => {
                             self.input.spaces();
                             if matches!(self.input.peek(), "[" | "<") {
@@ -545,23 +540,7 @@ impl Parser<'_> {
                         "thebibliography" => {
                             self.input.group()?; // Widest label in the standard environment.
                             self.bibliography_item = 0;
-                            flow.flush();
-                            let heading = if self.article.class.chapters() {
-                                flow.block(Block::PageBreak {
-                                    recto: self.article.recto_chapters,
-                                });
-                                "Bibliography"
-                            } else {
-                                "References"
-                            };
-                            let heading_style = Style {
-                                face: Face::Bold,
-                                size: style.size * 1.65,
-                                ..style
-                            };
-                            flow.text
-                                .extend(heading.chars().map(|c| Glyph::new(c, heading_style)));
-                            flow.flush();
+                            self.bibliography_heading(flow, style);
                             self.nested(&mut inner, style, &env, depth + 1)?;
                             inner.flush();
                             flow.block(Block::List(inner.blocks));
@@ -666,6 +645,7 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         structure: Default::default(),
         enumerations: Vec::new(),
         bibliography_item: 0,
+        bib: Default::default(),
         macros: HashMap::new(),
     };
     p.article.preamble(p.input, &mut p.macros)?;
@@ -682,7 +662,8 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         return Err(p.input.error("unexpected input after document"));
     }
     flow.flush();
-    p.structure.resolve(&mut flow.blocks)?;
+    let entries = p.bib.finish(p.article.bib_order, &mut p.structure)?;
+    p.structure.resolve(&mut flow.blocks, entries)?;
     p.article.blocks = flow.blocks;
     Ok(p.article)
 }

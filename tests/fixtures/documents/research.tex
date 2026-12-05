@@ -1,0 +1,20 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{lmodern}
+\pagestyle{empty}
+\begin{document}
+\section*{Harbor measurements}
+The corrected reading in equation \eqref{eq:root} uses the method
+of \cite{zhou,avery}.
+
+\begin{align}
+  q &= \frac{A}{B} \label{eq:ratio}\\
+  z &= \sqrt{\frac{C}{D} + q^2} \label{eq:root}
+\end{align}
+
+The inline correction \(\frac{1}{\sqrt{n}}\) decreases with sample size.
+Equation \eqref{eq:ratio} gives the initial ratio.
+
+\bibliographystyle{plain}
+\bibliography{parts/sources}
+\end{document}

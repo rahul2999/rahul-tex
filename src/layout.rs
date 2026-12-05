@@ -1,5 +1,6 @@
 use crate::{article::Article, widths};
 mod breaks;
+pub(crate) mod math;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Face {
@@ -34,19 +35,12 @@ pub struct Style {
     pub size: f64,
     pub link: Option<usize>,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Script {
-    Normal,
-    Super,
-    Sub,
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Glyph {
     pub c: char,
     pub style: Style,
-    pub script: Script,
     in_math: bool,
+    formula: Option<std::rc::Rc<math::MathBox>>,
 }
 pub fn icon(c: char) -> bool {
     crate::icons::lookup(c).is_some()
@@ -56,11 +50,15 @@ impl Glyph {
         Self {
             c,
             style,
-            script: Script::Normal,
             in_math: false,
+            formula: None,
         }
     }
     pub fn math(c: char, mut style: Style) -> Self {
+        // The standard PDF Roman face has the WinAnsi plus-minus glyph.
+        if c == '±' {
+            style.latin_modern = false;
+        }
         style.face = if c == '≥' {
             Face::Symbol
         } else if c.is_ascii_alphabetic() {
@@ -73,15 +71,17 @@ impl Glyph {
             ..Self::new(c, style)
         }
     }
-    fn size(self) -> f64 {
-        self.style.size
-            * if self.script == Script::Normal {
-                1.
-            } else {
-                0.7
-            }
+    pub fn formula(body: math::MathBox, style: Style) -> Self {
+        Self {
+            formula: Some(std::rc::Rc::new(body)),
+            in_math: true,
+            ..Self::new('\u{fffc}', style)
+        }
     }
-    fn vertical_bounds(self) -> (f64, f64) {
+    fn vertical_bounds(&self) -> (f64, f64) {
+        if let Some(b) = &self.formula {
+            return (b.ascent, b.descent);
+        }
         let (above, below) = match (self.c, crate::fonts::latin_modern(self.style)) {
             ('\t' | ' ', _) => (0, 0),
             (c, _) if icon(c) => (750, 100),
@@ -92,27 +92,22 @@ impl Glyph {
             }
             (c, None) => (700, if "gjpqy()".contains(c) { 210 } else { 0 }),
         };
-        let rise = self.rise();
         (
-            f64::from(above) * self.size() / 1000. + rise,
-            (f64::from(below) * self.size() / 1000. - rise).max(0.),
+            f64::from(above) * self.style.size / 1000.,
+            f64::from(below) * self.style.size / 1000.,
         )
     }
-    fn rise(self) -> f64 {
-        self.style.size
-            * match self.script {
-                Script::Super => 0.45,
-                Script::Sub => -0.24,
-                Script::Normal => 0.,
-            }
-    }
-    fn width(self) -> f64 {
+    fn width(&self) -> f64 {
+        if let Some(b) = &self.formula {
+            return b.width;
+        }
         if let Some(icon) = crate::icons::lookup(self.c) {
-            return icon.width * self.size() / 512.;
+            return icon.width * self.style.size / 512.;
         }
         let units = match (self.c, crate::fonts::latin_modern(self.style)) {
             ('\t', _) => 0,
             ('≥', _) => 549,
+            ('±', _) => 564,
             (c, Some(font)) => font.widths[crate::fonts::Font::index(c)],
             ('•', None) => 350,
             ('’', None) => 333,
@@ -128,7 +123,7 @@ impl Glyph {
                 }
             }
         };
-        f64::from(units) * self.size() / 1000.
+        f64::from(units) * self.style.size / 1000.
     }
 }
 
@@ -138,6 +133,8 @@ pub enum TableRow {
 }
 
 pub enum Block {
+    Bibliography,
+    Equations(math::Alignment),
     Image(usize, crate::graphics::Size),
     Table(Vec<char>, Vec<TableRow>),
     PageBreak { recto: bool },
@@ -153,7 +150,12 @@ pub enum Block {
     Item(Option<String>),
     Mini(f64, Vec<Block>),
 }
+#[derive(Clone)]
 pub enum Mark {
+    Radical {
+        size: f64,
+        width: f64,
+    },
     Image {
         id: usize,
         width: f64,
@@ -170,6 +172,7 @@ pub enum Mark {
         thickness: f64,
     },
 }
+#[derive(Clone)]
 pub struct Positioned {
     pub x: f64,
     pub y: f64,
@@ -227,8 +230,17 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
             (a.max(above), d.max(below))
         });
     let mut marks = Vec::new();
-    let mut glyphs = glyphs.iter().copied().peekable();
+    let mut glyphs = glyphs.iter().peekable();
     while let Some(g) = glyphs.next() {
+        if let Some(b) = &g.formula {
+            marks.extend(b.marks.iter().cloned().map(|mut m| {
+                m.x += x;
+                m.y += baseline;
+                m
+            }));
+            x += b.width;
+            continue;
+        }
         if g.c == '\t' {
             x += glue;
             continue;
@@ -236,19 +248,16 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
         let mut text = String::from(g.c);
         let mut advance = g.width();
         if !icon(g.c) {
-            while let Some(next) = glyphs.next_if(|n| {
-                n.style == g.style && n.script == g.script && n.c != '\t' && !icon(n.c)
-            }) {
+            while let Some(next) = glyphs
+                .next_if(|n| n.formula.is_none() && n.style == g.style && n.c != '\t' && !icon(n.c))
+            {
                 text.push(next.c);
                 advance += next.width();
             }
         }
         advance += word_spacing * text.bytes().filter(|&c| c == b' ').count() as f64;
-        let style = Style {
-            size: g.size(),
-            ..g.style
-        };
-        let y = baseline - g.rise();
+        let style = g.style;
+        let y = baseline;
         marks.push(Positioned {
             x,
             y,
@@ -519,7 +528,9 @@ fn rows_for(
                     },
                 }],
             }),
+            Block::Bibliography => return Err("unresolved bibliography"),
             Block::Item(_) => return Err("unexpected list item"),
+            Block::Equations(equations) => equations.display(x, width, &mut rows)?,
             Block::Display(gs) => {
                 rows.push(Row::Gap(4.));
                 wrap(gs, x, width, true, &mut rows)?;
@@ -644,6 +655,7 @@ fn rows_for(
                             .map(|m| {
                                 m.x + match m.mark {
                                     Mark::Text { width, .. }
+                                    | Mark::Radical { width, .. }
                                     | Mark::Image { width, .. }
                                     | Mark::Rule { width, .. } => width,
                                 }

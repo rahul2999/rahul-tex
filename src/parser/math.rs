@@ -1,0 +1,218 @@
+use super::Parser;
+use crate::input::{Error, Result};
+use crate::layout::math::{Alignment, EquationRow, MathBox};
+use crate::layout::{Glyph, Style};
+
+enum End<'a> {
+    Token(&'a str),
+    Cell,
+}
+
+impl Parser<'_> {
+    pub(super) fn math(&mut self, end: &str, style: Style) -> Result<Vec<Glyph>> {
+        let content = self.math_sequence(End::Token(end), style, end == r"\]", 0)?;
+        self.input.expect(end)?;
+        Ok(content)
+    }
+
+    fn math_sequence(
+        &mut self,
+        end: End,
+        style: Style,
+        display: bool,
+        depth: usize,
+    ) -> Result<Vec<Glyph>> {
+        let mut out = Vec::new();
+        loop {
+            self.input.spaces();
+            let next = self.input.peek();
+            if match end {
+                End::Token(token) => next == token,
+                End::Cell => matches!(
+                    next,
+                    "&" | r"\\" | r"\end" | r"\label" | r"\notag" | r"\nonumber"
+                ),
+            } {
+                return Ok(out);
+            }
+            if let Some(m) = self.macros.get(next) {
+                let token = self.input.pop()?;
+                let mut args = Vec::new();
+                for _ in 0..m.count {
+                    args.push(self.input.group()?);
+                }
+                self.input.expand(&m.body, &args, token.at)?;
+                continue;
+            }
+            let atom = self.math_atom(style, display, depth)?;
+            self.input.spaces();
+            if !matches!(self.input.peek(), "^" | "_") {
+                out.extend(atom);
+                continue;
+            }
+            let mut upper = None;
+            let mut lower = None;
+            while matches!(self.input.peek(), "^" | "_") {
+                let sub = self.input.eat("_");
+                if !sub {
+                    self.input.expect("^")?;
+                }
+                let slot = if sub { &mut lower } else { &mut upper };
+                if slot.is_some() {
+                    return Err(self.input.error("duplicate math script"));
+                }
+                let script_style = Style {
+                    size: (style.size * 0.7).max(1.),
+                    ..style
+                };
+                let arg = self.math_atom(script_style, false, depth + 1)?;
+                if arg.is_empty() {
+                    return Err(self.input.error("expected a nonempty math script"));
+                }
+                *slot = Some(MathBox::from_glyphs(&arg));
+                self.input.spaces();
+            }
+            out.push(Glyph::formula(
+                MathBox::scripts(MathBox::from_glyphs(&atom), upper, lower, style.size),
+                style,
+            ));
+        }
+    }
+
+    fn math_atom(&mut self, style: Style, display: bool, depth: usize) -> Result<Vec<Glyph>> {
+        if depth >= 64 {
+            return Err(self.input.error("math nesting limit exceeded"));
+        }
+        self.input.spaces();
+        let t = self.input.pop()?;
+        let text = self.input.text(t);
+        let glyph = match text {
+            "{" => {
+                let body = self.math_sequence(End::Token("}"), style, display, depth + 1)?;
+                self.input.expect("}")?;
+                return Ok(body);
+            }
+            r"\frac" | r"\dfrac" | r"\tfrac" => {
+                let large = text == r"\dfrac" || (display && text != r"\tfrac");
+                let smaller = Style {
+                    size: if large {
+                        style.size
+                    } else {
+                        (style.size * 0.78).max(1.)
+                    },
+                    ..style
+                };
+                let top = self.math_atom(smaller, false, depth + 1)?;
+                let bottom = self.math_atom(smaller, false, depth + 1)?;
+                Glyph::formula(
+                    MathBox::fraction(
+                        MathBox::from_glyphs(&top),
+                        MathBox::from_glyphs(&bottom),
+                        style.size,
+                    ),
+                    style,
+                )
+            }
+            r"\sqrt" => {
+                self.input.spaces();
+                if self.input.peek() == "[" {
+                    return Err(Error::new(t.at, "indexed roots are unsupported"));
+                }
+                let body = self.math_atom(style, display, depth + 1)?;
+                Glyph::formula(MathBox::radical(MathBox::from_glyphs(&body), style), style)
+            }
+            r"\begin" => {
+                if self.input.argument()? != "aligned" {
+                    return Err(Error::new(t.at, "expected aligned math environment"));
+                }
+                Glyph::formula(self.equations("aligned", style, depth + 1)?.inline(), style)
+            }
+            "=" | "+" | "-" | "*" | "/" | "<" | ">" => {
+                return Ok([' ', text.as_bytes()[0] as char, ' ']
+                    .map(|c| Glyph::math(c, style))
+                    .into());
+            }
+            r"\pm" => {
+                return Ok([' ', '±', ' '].map(|c| Glyph::math(c, style)).into());
+            }
+            r"\geq" | r"\ge" => Glyph::math('≥', style),
+            s if s.len() == 1
+                && (s.as_bytes()[0].is_ascii_alphanumeric() || "().,[]!".contains(s)) =>
+            {
+                Glyph::math(s.as_bytes()[0] as char, style)
+            }
+            _ => return Err(Error::new(t.at, format!("unsupported math token {text:?}"))),
+        };
+        Ok(vec![glyph])
+    }
+
+    pub(super) fn equations(&mut self, env: &str, style: Style, depth: usize) -> Result<Alignment> {
+        let aligned = matches!(env, "align" | "align*" | "aligned");
+        let numbered = matches!(env, "equation" | "align");
+        let mut rows = Vec::new();
+        let mut cells = Vec::new();
+        let mut cell = Vec::new();
+        let mut label = None;
+        let mut suppress = false;
+        loop {
+            cell.extend(self.math_sequence(End::Cell, style, true, depth)?);
+            let t = self.input.pop()?;
+            match self.input.text(t) {
+                "&" if aligned => cells.push(MathBox::from_glyphs(&std::mem::take(&mut cell))),
+                r"\label" if numbered => {
+                    if label.is_some() {
+                        return Err(Error::new(t.at, "multiple labels on one equation"));
+                    }
+                    label = Some((self.input.argument()?, t.at));
+                }
+                r"\notag" | r"\nonumber" if numbered => suppress = true,
+                ending @ (r"\end" | r"\\") => {
+                    let last = ending == r"\end";
+                    if last {
+                        if self.input.argument()? != env {
+                            return Err(Error::new(t.at, format!("expected end of {env}")));
+                        }
+                        if !rows.is_empty()
+                            && cell.is_empty()
+                            && cells.is_empty()
+                            && label.is_none()
+                            && !suppress
+                        {
+                            break;
+                        }
+                    } else if !aligned {
+                        return Err(Error::new(t.at, "unexpected row break in equation"));
+                    }
+                    cells.push(MathBox::from_glyphs(&std::mem::take(&mut cell)));
+                    let number = if numbered && !suppress {
+                        Some(
+                            self.structure
+                                .equation(self.article.class.chapters(), label.take())?,
+                        )
+                    } else {
+                        if let Some((_, at)) = label {
+                            return Err(Error::new(at, "label on an unnumbered equation"));
+                        }
+                        None
+                    };
+                    rows.push(EquationRow {
+                        cells: std::mem::take(&mut cells),
+                        number,
+                    });
+                    suppress = false;
+                    if last {
+                        break;
+                    }
+                    self.input.spaces();
+                    if self.input.peek() == "[" {
+                        return Err(self
+                            .input
+                            .error("optional alignment row spacing is unsupported"));
+                    }
+                }
+                token => return Err(Error::new(t.at, format!("unexpected {token} in {env}"))),
+            }
+        }
+        Ok(Alignment::new(rows, style))
+    }
+}

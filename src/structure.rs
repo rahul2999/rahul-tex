@@ -11,6 +11,7 @@ pub enum Target {
 #[derive(Default)]
 pub struct Structure {
     counters: [usize; 4],
+    equation_number: usize,
     pub current: Option<String>,
     labels: HashMap<String, String>,
     references: Vec<(Target, usize)>,
@@ -19,6 +20,9 @@ pub struct Structure {
 
 impl Structure {
     pub fn step(&mut self, level: usize, chapters: bool) -> String {
+        if level == 0 {
+            self.equation_number = 0;
+        }
         self.counters[level] += 1;
         self.counters[level + 1..].fill(0);
         let first = usize::from(!chapters);
@@ -31,11 +35,27 @@ impl Structure {
         number
     }
 
+    pub fn equation(&mut self, chapters: bool, label: Option<(String, usize)>) -> Result<String> {
+        self.equation_number += 1;
+        let n = if chapters && self.counters[0] > 0 {
+            format!("{}.{}", self.counters[0], self.equation_number)
+        } else {
+            self.equation_number.to_string()
+        };
+        if let Some((key, at)) = label {
+            self.define_label(key, n.clone(), at)?;
+        }
+        Ok(n)
+    }
+
     pub fn label(&mut self, key: String, at: usize) -> Result<()> {
         let number = self
             .current
             .clone()
             .ok_or_else(|| Error::new(at, "label needs a numbered heading or item"))?;
+        self.define_label(key, number, at)
+    }
+    fn define_label(&mut self, key: String, number: String, at: usize) -> Result<()> {
         if self.labels.insert(key.clone(), number).is_some() {
             return Err(Error::new(at, format!("duplicate label {key}")));
         }
@@ -57,8 +77,8 @@ impl Structure {
         Ok(())
     }
 
-    pub fn resolve(self, blocks: &mut [Block]) -> Result<()> {
-        if self.references.is_empty() {
+    pub fn resolve(self, blocks: &mut [Block], mut entries: Option<Vec<Block>>) -> Result<()> {
+        if self.references.is_empty() && entries.is_none() {
             return Ok(());
         }
         // The parser emits one reserved NUL glyph per reference, in reading order.
@@ -96,9 +116,16 @@ impl Structure {
             }
             *glyphs = resolved;
         }
-        fn replace<'a>(blocks: &mut [Block], numbers: &mut impl Iterator<Item = &'a String>) {
+        fn replace<'a>(
+            blocks: &mut [Block],
+            numbers: &mut impl Iterator<Item = &'a String>,
+            entries: &mut Option<Vec<Block>>,
+        ) {
             for block in blocks {
                 match block {
+                    Block::Bibliography => {
+                        *block = Block::List(entries.take().expect("loaded bibliography"))
+                    }
                     Block::Text(glyphs) => substitute(glyphs, numbers),
                     Block::Table(_, rows) => {
                         for row in rows {
@@ -113,12 +140,12 @@ impl Structure {
                     | Block::Frame(children)
                     | Block::Center(children)
                     | Block::List(children)
-                    | Block::Mini(_, children) => replace(children, numbers),
+                    | Block::Mini(_, children) => replace(children, numbers, entries),
                     _ => {}
                 }
             }
         }
-        replace(blocks, &mut numbers.into_iter());
+        replace(blocks, &mut numbers.into_iter(), &mut entries);
         Ok(())
     }
 }

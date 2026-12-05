@@ -38,7 +38,7 @@ fn opportunities(text: &[Glyph], dictionary: bool) -> Vec<Break> {
     let mut i = 0;
     while i < text.len() {
         let start = i;
-        let g = text[i];
+        let g = &text[i];
         i += 1;
         if g.c == ' ' {
             while i < text.len() && text[i].c == ' ' {
