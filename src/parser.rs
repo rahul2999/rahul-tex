@@ -1,231 +1,324 @@
-use crate::layout::{Block, Face, Glyph, Kind};
+use crate::article::{dimension, Article, Macro};
+use crate::input::{Error, Input, Result};
+use crate::layout::{Block, Face, Glyph, Style};
+use std::collections::HashMap;
 
-pub struct Error {
-    pub offset: usize,
-    pub message: String,
+#[derive(Default)]
+struct Flow {
+    blocks: Vec<Block>,
+    text: Vec<Glyph>,
 }
-type Result<T> = std::result::Result<T, Error>;
+
+impl Flow {
+    fn flush(&mut self) {
+        while self.text.last().is_some_and(|g| g.c == ' ') {
+            self.text.pop();
+        }
+        if !self.text.is_empty() {
+            self.blocks
+                .push(Block::Text(std::mem::take(&mut self.text)));
+        }
+    }
+    fn block(&mut self, b: Block) {
+        self.flush();
+        self.blocks.push(b);
+    }
+    fn space(&mut self, style: Style) {
+        if self.text.last().is_some_and(|g| !matches!(g.c, ' ' | '\t')) {
+            self.text.push(Glyph::new(' ', style));
+        }
+    }
+}
 
 struct Parser<'a> {
-    source: &'a str,
-    pos: usize,
+    input: Input<'a>,
+    article: Article,
+    macros: HashMap<String, Macro<'a>>,
 }
 
-impl<'a> Parser<'a> {
-    fn error(&self, message: impl Into<String>) -> Error {
-        Error {
-            offset: self.pos,
-            message: message.into(),
-        }
+impl Parser<'_> {
+    fn group(&mut self, flow: &mut Flow, style: Style, depth: usize) -> Result<()> {
+        self.input.spaces();
+        self.input.expect("{")?;
+        self.scope(flow, style, "}", depth + 1)
     }
-
-    fn peek(&self) -> Option<char> {
-        self.source[self.pos..].chars().next()
-    }
-
-    fn take(&mut self, literal: &str) -> bool {
-        if !self.source[self.pos..].starts_with(literal) {
-            return false;
-        }
-        self.pos += literal.len();
-        true
-    }
-
-    fn expect(&mut self, literal: &str) -> Result<()> {
-        if self.take(literal) {
-            Ok(())
-        } else {
-            Err(self.error(format!("expected {literal}")))
-        }
-    }
-
-    // A comment consumes its terminating newline. A blank line starts a new paragraph.
-    fn whitespace(&mut self) -> (bool, usize) {
-        let mut space = false;
-        let mut newlines = 0;
-        while let Some(c) = self.peek() {
-            if self.take("%") {
-                let rest = &self.source[self.pos..];
-                self.pos += rest.find('\n').map_or(rest.len(), |i| i + 1);
-            } else if c.is_ascii_whitespace() {
-                space = true;
-                newlines += usize::from(c == '\n');
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-        (space, newlines)
-    }
-
-    fn command(&mut self) -> &'a str {
-        self.pos += 1; // backslash
-        let start = self.pos;
-        if self.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
-            while self.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
-                self.pos += 1;
-            }
-        } else if let Some(c) = self.peek() {
-            self.pos += c.len_utf8();
-        }
-        &self.source[start..self.pos]
-    }
-
-    fn group(&mut self, face: Face, depth: usize, out: &mut Vec<Glyph>) -> Result<()> {
-        if depth > 64 {
-            return Err(self.error("text groups are nested too deeply"));
-        }
-        self.expect("{")?;
-        loop {
-            let (space, newlines) = self.whitespace();
-            if newlines > 1 {
-                return Err(self.error("paragraph break in inline text"));
-            }
-            if space {
-                out.push(Glyph::new(' ', face));
-            }
-            if self.take("}") {
-                return Ok(());
-            }
-            self.inline(face, depth, out)?;
-        }
-    }
-
-    fn inline(&mut self, face: Face, depth: usize, out: &mut Vec<Glyph>) -> Result<()> {
-        match self.peek() {
-            Some('{') => self.group(face, depth + 1, out),
-            Some('\\') => {
-                let offset = self.pos;
-                match self.command() {
-                    "LaTeX" => {
-                        self.expect("{}")?;
-                        out.extend("LaTeX".chars().map(|c| Glyph::new(c, face)));
-                    }
-                    "texttt" => {
-                        self.whitespace();
-                        self.group(Face::Mono, depth + 1, out)?;
-                    }
-                    s @ ("%" | "$" | "#" | "&" | "_" | "{" | "}") => {
-                        out.push(Glyph::new(s.as_bytes()[0] as char, face));
-                    }
-                    s => {
-                        return Err(Error {
-                            offset,
-                            message: format!("unsupported command \\{s}"),
-                        })
-                    }
-                }
-                Ok(())
-            }
-            Some(c) if c.is_ascii_graphic() && !"}$#&_^~".contains(c) => {
-                self.pos += 1;
-                out.push(Glyph::new(c, face));
-                Ok(())
-            }
-            Some(c) => Err(self.error(format!("unsupported text character {c:?}"))),
-            None => Err(self.error("unexpected end of input")),
-        }
-    }
-
-    fn equation(&mut self) -> Result<Vec<Glyph>> {
-        let mut out = Vec::new();
+    fn math(&mut self, end: &str, style: Style) -> Result<Vec<Glyph>> {
+        let mut out = vec![];
         let mut has_base = false;
+        let mut braces = 0usize;
         loop {
-            self.whitespace();
-            if self.take("\\]") {
+            self.input.spaces();
+            let t = self.input.pop()?;
+            if t.text == end && braces == 0 {
                 return Ok(out);
             }
-            if self.take("^") {
-                if !has_base {
-                    return Err(self.error("superscript needs a preceding base"));
-                }
-                let braced = self.take("{");
-                loop {
-                    let c = self
-                        .peek()
-                        .filter(|c| c.is_ascii_alphanumeric())
-                        .ok_or_else(|| self.error("expected a letter or digit in superscript"))?;
-                    self.pos += 1;
-                    let mut g = Glyph::math(c);
-                    g.raised = true;
-                    out.push(g);
-                    if !braced || self.take("}") {
-                        break;
+            match t.text {
+                "{" => braces += 1,
+                "}" if braces > 0 => braces -= 1,
+                "^" if has_base => {
+                    let braced = self.input.eat("{");
+                    loop {
+                        let t = self.input.pop()?;
+                        let c = t
+                            .text
+                            .chars()
+                            .next()
+                            .filter(|c| c.is_ascii_alphanumeric())
+                            .ok_or_else(|| {
+                                Error::new(t.at, "expected an alphanumeric superscript")
+                            })?;
+                        let mut g = Glyph::math(c, style);
+                        g.raised = true;
+                        out.push(g);
+                        if !braced || self.input.eat("}") {
+                            break;
+                        }
                     }
-                }
-                has_base = false;
-            } else if let Some(c) = self.peek() {
-                if c.is_ascii_alphanumeric() || "().".contains(c) {
-                    out.push(Glyph::math(c));
-                    has_base = true;
-                } else if "=+-*/".contains(c) {
-                    out.extend([' ', c, ' '].map(Glyph::math));
                     has_base = false;
-                } else {
-                    return Err(self.error("unsupported syntax in display math"));
                 }
-                self.pos += 1;
-            } else {
-                return Err(self.error("unclosed display math"));
+                "=" | "+" | "-" | "*" | "/" => {
+                    for c in [' ', t.text.chars().next().unwrap(), ' '] {
+                        out.push(Glyph::math(c, style));
+                    }
+                    has_base = false;
+                }
+                "\\geq" => {
+                    out.push(Glyph::math('≥', style));
+                    has_base = false;
+                }
+                s if s.len() == 1
+                    && (s.as_bytes()[0].is_ascii_alphanumeric() || "().".contains(s)) =>
+                {
+                    out.push(Glyph::math(s.as_bytes()[0] as char, style));
+                    has_base = true;
+                }
+                _ => return Err(Error::new(t.at, "unsupported syntax in math")),
             }
         }
     }
 
-    fn document(&mut self) -> Result<Vec<Block>> {
-        self.whitespace();
-        self.expect("\\documentclass")?;
-        self.whitespace();
-        self.expect("{article}")?;
-        self.whitespace();
-        self.expect("\\begin{document}")?;
-        let mut blocks = Vec::new();
-        let mut text = Vec::new();
+    fn scope(&mut self, flow: &mut Flow, mut style: Style, end: &str, depth: usize) -> Result<()> {
+        if depth > 64 {
+            return Err(self
+                .input
+                .error("groups or environments are nested too deeply"));
+        }
         loop {
-            let (space, newlines) = self.whitespace();
-            let rest = &self.source[self.pos..];
-            if newlines > 1
-                || rest.starts_with("\\section*")
-                || rest.starts_with("\\[")
-                || rest.starts_with("\\end{document}")
-            {
-                if !text.is_empty() {
-                    blocks.push(Block {
-                        kind: Kind::Paragraph,
-                        glyphs: std::mem::take(&mut text),
-                    });
+            let t = self.input.pop()?;
+            match t.text {
+                "}" if end == "}" => return Ok(()),
+                "\\end" => {
+                    let name = self.input.argument()?;
+                    if name == end {
+                        return Ok(());
+                    }
+                    return Err(Error::new(t.at, format!("unexpected end of {name}")));
                 }
-            } else if space && !text.is_empty() {
-                text.push(Glyph::new(' ', Face::Roman));
-            }
-            if self.take("\\end{document}") {
-                self.whitespace();
-                if self.peek().is_some() {
-                    return Err(self.error("unexpected input after document"));
+                "{" => self.scope(flow, style, "}", depth + 1)?,
+                " " => flow.space(style),
+                "\n\n" | "\\par" => {
+                    if !flow.text.is_empty() {
+                        flow.block(Block::ParagraphBreak);
+                    }
                 }
-                return Ok(blocks);
-            }
-            if self.take("\\section*") {
-                self.whitespace();
-                let mut glyphs = Vec::new();
-                self.group(Face::Bold, 1, &mut glyphs)?;
-                blocks.push(Block {
-                    kind: Kind::Heading,
-                    glyphs,
-                });
-            } else if self.take("\\[") {
-                blocks.push(Block {
-                    kind: Kind::Display,
-                    glyphs: self.equation()?,
-                });
-            } else if self.peek().is_none() {
-                return Err(self.error("expected \\end{document}"));
-            } else {
-                self.inline(Face::Roman, 0, &mut text)?;
+                "\\\\" => flow.flush(),
+                "\\hfill" => flow.text.push(Glyph::new('\t', style)),
+                "\\vspace" => flow.block(Block::Gap(dimension(
+                    &self.input.argument()?,
+                    style.size,
+                    t.at,
+                )?)),
+                "\\hrule" => {
+                    self.input.spaces();
+                    let mut height = 0.4;
+                    if self.input.keyword("height") {
+                        self.input.spaces();
+                        let mut dim = String::new();
+                        while self.input.peek().len() == 1
+                            && self
+                                .input
+                                .peek()
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b == b'.')
+                        {
+                            dim.push_str(self.input.pop()?.text);
+                        }
+                        height = dimension(&dim, style.size, t.at)?;
+                    }
+                    if height <= 0. {
+                        return Err(Error::new(t.at, "rule height must be positive"));
+                    }
+                    flow.block(Block::Rule(height));
+                }
+                "\\section" => {
+                    self.input.expect("*")?;
+                    flow.flush();
+                    flow.blocks.push(Block::Gap(6.));
+                    self.group(
+                        flow,
+                        Style {
+                            face: Face::Bold,
+                            size: self.article.size * 1.65,
+                            ..style
+                        },
+                        depth,
+                    )?;
+                    flow.flush();
+                    flow.blocks.push(Block::Gap(6.));
+                }
+                "\\textbf" | "\\textit" | "\\texttt" => {
+                    let face = match t.text {
+                        "\\textbf" => style.face.bold(),
+                        "\\textit" => style.face.italic(),
+                        _ => Face::Mono,
+                    };
+                    self.group(flow, Style { face, ..style }, depth)?;
+                }
+                "\\Large" | "\\LARGE" | "\\small" | "\\normalsize" => {
+                    style.size = self.article.size
+                        * match t.text {
+                            "\\Large" => 1.44,
+                            "\\LARGE" => 1.728,
+                            "\\small" => 0.91,
+                            _ => 1.,
+                        };
+                    self.input.eat(" ");
+                }
+                "\\bfseries" => {
+                    style.face = style.face.bold();
+                    self.input.eat(" ");
+                }
+                "\\LaTeX" => {
+                    self.input.expect("{")?;
+                    self.input.expect("}")?;
+                    flow.text
+                        .extend("LaTeX".chars().map(|c| Glyph::new(c, style)));
+                }
+                "\\href" => {
+                    let uri = self.input.argument()?;
+                    if !["https://", "http://", "mailto:", "tel:"]
+                        .iter()
+                        .any(|s| uri.starts_with(s))
+                        || uri.chars().any(|c| c.is_control())
+                    {
+                        return Err(Error::new(t.at, "unsupported hyperlink target"));
+                    }
+                    let link = self.article.links.len();
+                    self.article.links.push(uri);
+                    self.group(
+                        flow,
+                        Style {
+                            link: Some(link),
+                            ..style
+                        },
+                        depth,
+                    )?;
+                }
+                "\\faGlobe" | "\\faEnvelope" | "\\faPhone" | "\\faLinkedinIn" => {
+                    let c = match t.text {
+                        "\\faGlobe" => '🌐',
+                        "\\faEnvelope" => '✉',
+                        "\\faPhone" => '☎',
+                        _ => 'ⓘ',
+                    };
+                    flow.text.push(Glyph::new(c, style));
+                }
+                "\\[" => flow.block(Block::Display(self.math(
+                    "\\]",
+                    Style {
+                        size: style.size * 1.25,
+                        ..style
+                    },
+                )?)),
+                "$" => flow.text.extend(self.math("$", style)?),
+                "\\begin" => {
+                    let env = self.input.argument()?;
+                    let mut inner = Flow::default();
+                    match env.as_str() {
+                        "itemize" => {
+                            self.scope(&mut inner, style, &env, depth + 1)?;
+                            inner.flush();
+                            flow.block(Block::List(inner.blocks));
+                        }
+                        "minipage" => {
+                            let align = self.input.options()?;
+                            if align != "t" && !align.is_empty() {
+                                return Err(Error::new(t.at, "expected top-aligned minipage"));
+                            }
+                            let w = self.input.argument()?;
+                            let fraction = w
+                                .trim()
+                                .strip_suffix("\\textwidth")
+                                .and_then(|v| {
+                                    if v.trim().is_empty() {
+                                        Some(1.)
+                                    } else {
+                                        v.trim().parse::<f64>().ok()
+                                    }
+                                })
+                                .filter(|v| v.is_finite() && *v > 0. && *v <= 1.)
+                                .ok_or_else(|| {
+                                    Error::new(t.at, "expected a fraction of \\textwidth")
+                                })?;
+                            self.scope(&mut inner, style, &env, depth + 1)?;
+                            inner.flush();
+                            flow.block(Block::Mini(fraction, inner.blocks));
+                        }
+                        _ => {
+                            return Err(Error::new(t.at, format!("unsupported environment {env}")))
+                        }
+                    }
+                }
+                "\\item" if end == "itemize" => flow.block(Block::Item),
+                s if self.macros.contains_key(s) => {
+                    let m = &self.macros[s];
+                    let mut args = Vec::new();
+                    for _ in 0..m.count {
+                        args.push(self.input.group()?);
+                    }
+                    self.input.expand(&m.body, &args, t.at)?;
+                }
+                "\\%" | "\\$" | "\\#" | "\\&" | "\\_" | "\\{" | "\\}" => flow
+                    .text
+                    .push(Glyph::new(t.text.as_bytes()[1] as char, style)),
+                s if s.starts_with('\\') => {
+                    return Err(Error::new(t.at, format!("unsupported command {s}")))
+                }
+                s => {
+                    let c = s.chars().next().unwrap();
+                    if (c.is_ascii_graphic() && !"}$#&_^~".contains(c)) || c == '’' {
+                        flow.text.push(Glyph::new(c, style));
+                    } else {
+                        return Err(Error::new(
+                            t.at,
+                            format!("unsupported text character {c:?}"),
+                        ));
+                    }
+                }
             }
         }
     }
 }
 
-pub fn parse(source: &str) -> Result<Vec<Block>> {
-    Parser { source, pos: 0 }.document()
+pub fn parse(source: &str) -> Result<Article> {
+    let mut p = Parser {
+        input: Input::new(source),
+        article: Article::default(),
+        macros: HashMap::new(),
+    };
+    p.article.preamble(&mut p.input, &mut p.macros)?;
+    let style = Style {
+        face: Face::Roman,
+        size: p.article.size,
+        link: None,
+    };
+    let mut flow = Flow::default();
+    p.scope(&mut flow, style, "document", 0)?;
+    p.input.spaces();
+    if !p.input.peek().is_empty() {
+        return Err(p.input.error("unexpected input after document"));
+    }
+    flow.flush();
+    p.article.blocks = flow.blocks;
+    Ok(p.article)
 }

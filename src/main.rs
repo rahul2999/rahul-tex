@@ -1,3 +1,5 @@
+mod article;
+mod input;
 mod layout;
 mod parser;
 mod pdf;
@@ -44,7 +46,7 @@ fn build(path: &Path) -> Result<PathBuf, String> {
         return Err(format!("{}: expected a .tex or .rv source", path.display()));
     }
     let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let blocks = parser::parse(&source).map_err(|error| {
+    let article = parser::parse(&source).map_err(|error| {
         let prefix = &source[..error.offset];
         let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
         let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
@@ -59,8 +61,9 @@ fn build(path: &Path) -> Result<PathBuf, String> {
             ));
         }
     }
-    let pages = layout::typeset(&blocks).map_err(|msg| format!("{}: {msg}", path.display()))?;
-    save_pdf(&output, &pdf::encode(&pages)).map_err(|e| format!("{}: {e}", output.display()))?;
+    let pages = layout::typeset(&article).map_err(|msg| format!("{}: {msg}", path.display()))?;
+    save_pdf(&output, &pdf::encode(&pages, &article))
+        .map_err(|e| format!("{}: {e}", output.display()))?;
     Ok(output)
 }
 

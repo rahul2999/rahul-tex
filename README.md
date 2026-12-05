@@ -16,12 +16,20 @@ Each command writes `examples/hello.pdf`. Pass another source path to write a PD
 
 ## Supported LaTeX
 
-- An `article` document with `\begin{document}` and `\end{document}`.
-- Printable ASCII text, blank-line paragraphs, `%` comments, and unnumbered `\section*{...}` headings.
-- `\texttt{...}` for monospace text, `\LaTeX{}` for the word “LaTeX”, and escaped `%`, `$`, `#`, `&`, `_`, and braces.
-- Display math inside `\[` and `\]` with letters, digits, decimal points, parentheses, basic arithmetic symbols, and alphanumeric superscripts such as `c^2` and `x^{12}`.
+Use the same source syntax in `.tex` and `.rv` files.
 
-Text wraps and paginates on US Letter pages using standard PDF fonts. Packages, custom macros, Unicode typesetting, and the VS Code extension are future work. Run `cargo test --locked --offline` for the CLI regression tests.
+| Feature | Supported syntax |
+| --- | --- |
+| Article setup | `article` with `10pt`, `11pt`, or `12pt` and `a4paper` or `letterpaper`. The default is 12 pt on US Letter. Use `geometry` for individual margins or a common `margin`. |
+| Text | Blank-line paragraphs, explicit line breaks, unnumbered sections, bold, italic, monospace, scoped size changes, printable ASCII, and the typographic apostrophe. |
+| Layout | `itemize` lists, `\setlist[itemize]` spacing and margins, `\setstretch`, `\vspace`, `\hrule`, and `\hfill`. Two top-aligned minipages separated by `\hfill` can share a row when their fractions of `\textwidth` fit. |
+| Macros | Preamble `\newcommand` definitions with up to nine required braced arguments, including nested calls. |
+| Links | `\href{target}{label}` for HTTP, HTTPS, email, and telephone links. `\hypersetup` sets PDF title, author, and link colors. `\definecolor` accepts six-digit HTML colors. |
+| Math | Inline `$...$` and display `\[...\]` support letters, digits, parentheses, basic arithmetic, alphanumeric superscripts, and `\geq`. |
+
+The compiler implements these features directly. It accepts declarations for `geometry`, `enumitem`, `setspace`, `hyperref`, `url`, `inputenc` (UTF-8), `lmodern`, `fontawesome5`, and `pdfpages`. Text uses standard PDF fonts, and the globe, envelope, phone, and LinkedIn icons use built-in vector drawings. External package loading, PDF inclusion, and general Unicode typesetting are outside the current subset.
+
+Run `cargo test --locked --offline` to check both input formats and the PDF output.
 
 ## Explore the repository
 

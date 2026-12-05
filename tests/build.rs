@@ -171,3 +171,185 @@ fn source_link_to_output_is_never_overwritten() {
     assert!(!result.status.success());
     assert_eq!(fs::read_to_string(output).unwrap(), TEX);
 }
+
+/// Return the PDF text origin in page coordinates for an entire label.
+fn text_origin(pdf: &str, label: &str) -> (f64, f64) {
+    let suffix = format!(" Tm ({label}) Tj ET");
+    let coords = pdf
+        .lines()
+        .find_map(|line| {
+            line.strip_suffix(&suffix)?
+                .split_once(" Tf 1 0 0 1 ")
+                .map(|(_, xy)| xy)
+        })
+        .unwrap_or_else(|| panic!("missing text label {label}"));
+    let (x, y) = coords.split_once(' ').unwrap();
+    (x.parse().unwrap(), y.parse().unwrap())
+}
+
+#[test]
+fn article_class_options_and_geometry_set_the_page_and_text_size() {
+    let project = Project::new();
+    for (ext, paper, size, box_size) in [
+        ("tex", "a4paper", 11, "595.276 841.890"),
+        ("rv", "letterpaper", 10, "612.000 792.000"),
+    ] {
+        let source = format!(
+            r"\documentclass[{paper},{size}pt]{{article}}
+\usepackage[margin=1in,left=2in]{{geometry}}
+\begin{{document}}Observations\end{{document}}"
+        );
+        let result = project.build(&format!("weather.{ext}"), &source);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let pdf = fs::read_to_string(project.0.join("weather.pdf")).unwrap();
+        assert!(pdf.contains(&format!("/MediaBox [0 0 {box_size}]")));
+        assert!(pdf.contains(&format!("/F1 {size}.000 Tf")));
+        assert_eq!(text_origin(&pdf, "Observations").0, 144.);
+    }
+}
+
+#[test]
+fn macros_substitute_nested_arguments_and_preserve_style_scope() {
+    let project = Project::new();
+    let result = project.build(
+        "notes.rv",
+        r"\documentclass[12pt]{article}
+\newcommand{\unit}{metres}
+\newcommand{\pair}[2]{{\bfseries #2} / #1}
+\begin{document}\pair{\textit{\unit}}{Depth} ordinary\end{document}",
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = fs::read_to_string(project.0.join("notes.pdf")).unwrap();
+    for (font, label) in [(2, "Depth"), (3, "metres"), (1, " ordinary")] {
+        assert!(
+            pdf.lines().any(|l| l.starts_with(&format!("BT /F{font} "))
+                && l.ends_with(&format!(" Tm ({label}) Tj ET"))),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn top_aligned_minipages_place_lists_side_by_side_then_resume_full_width() {
+    let project = Project::new();
+    let result = project.build(
+        "weather.tex",
+        r"\documentclass{article}
+\begin{document}
+\begin{minipage}[t]{.4\textwidth}
+\begin{itemize}\item Rain\item Wind\end{itemize}
+\end{minipage}\hfill
+\begin{minipage}[t]{.4\textwidth}
+\begin{itemize}\item Mist\end{itemize}
+\end{minipage}
+\hrule height 1pt
+Sunshine
+\end{document}",
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = fs::read_to_string(project.0.join("weather.pdf")).unwrap();
+    let (west, first) = text_origin(&pdf, "Rain");
+    let (east, second) = text_origin(&pdf, "Mist");
+    assert!(east - west > 200.);
+    assert_eq!(first, second);
+    let (left, bottom) = text_origin(&pdf, "Sunshine");
+    assert!(left < west && bottom < text_origin(&pdf, "Wind").1);
+    assert_eq!(pdf.matches(r"(\225) Tj").count(), 3);
+    assert!(pdf.contains("0.996 w "));
+}
+
+#[test]
+fn colored_links_preserve_their_targets_and_braced_metadata() {
+    let project = Project::new();
+    let result = project.build(
+        "links.rv",
+        r"\documentclass{article}
+\definecolor{leaf}{HTML}{008040}
+\hypersetup{colorlinks=true,urlcolor=leaf,pdftitle={A,B},pdfauthor={Z}}
+\begin{document}
+\href{https://example.org/map(2)}{Map} $x \geq 2$
+\end{document}",
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = fs::read_to_string(project.0.join("links.pdf")).unwrap();
+    assert!(pdf.contains("/Subtype /Link /Rect ["));
+    assert!(pdf.contains(r"/S /URI /URI (https://example.org/map\(2\))"));
+    assert!(pdf.contains("0.0000 0.5020 0.2510 rg"));
+    assert!(pdf.contains("/Title <FEFF0041002C0042> /Author <FEFF005A>"));
+    assert!(pdf.contains(r"(\263) Tj"));
+}
+
+#[test]
+fn errors_in_options_packages_and_environments_preserve_the_last_build() {
+    let project = Project::new();
+    let name = "invalid.rv";
+    assert!(project.build(name, RV).status.success());
+    let previous = fs::read(project.0.join("invalid.pdf")).unwrap();
+    for (preamble, body, message) in [
+        (
+            r"\documentclass[folio]{article}",
+            "word",
+            "unsupported article option",
+        ),
+        (
+            r"\documentclass{article}\usepackage{fictional}",
+            "word",
+            "unsupported package",
+        ),
+        (
+            r"\documentclass{article}",
+            r"\begin{itemize}\item one",
+            "unexpected end",
+        ),
+        (
+            r"\documentclass{article}\newcommand{\looped}{\looped}",
+            r"\looped",
+            "macro expansion limit",
+        ),
+    ] {
+        let source = format!("{preamble}\n\\begin{{document}}\n{body}\n\\end{{document}}");
+        let result = project.build(name, &source);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(message));
+        assert_eq!(previous, fs::read(project.0.join("invalid.pdf")).unwrap());
+    }
+}
+
+#[test]
+fn paragraph_spacing_inside_an_item_is_distinct_from_a_line_break() {
+    let project = Project::new();
+    let result = project.build(
+        "spacing.tex",
+        r"\documentclass{article}
+\setlist[itemize]{parsep=15pt}
+\begin{document}\begin{itemize}\item Amber\\Blue
+
+Cyan\end{itemize}\end{document}",
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pdf = fs::read_to_string(project.0.join("spacing.pdf")).unwrap();
+    let first = text_origin(&pdf, "Amber").1;
+    let second = text_origin(&pdf, "Blue").1;
+    let third = text_origin(&pdf, "Cyan").1;
+    assert!(((second - third) - (first - second) - 15. * 72. / 72.27).abs() < 0.01);
+}
