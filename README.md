@@ -38,6 +38,7 @@ Run `cargo test --locked --offline` to check both input formats and the PDF outp
 
 - [Example document](examples/hello.rv) shows what a Rahul TeX source file looks like.
 - [Design](docs/design.md) defines what ships first and what follows, including Overleaf ZIP import, GitHub integration, diagnostics, and platform support.
+- [Compiler benchmarks](benchmarks/README.md) compares build time and PDF size on reproducible inputs.
 - [Test plan](tests/README.md) covers the core workflows.
 - [Release guide](docs/releases.md) describes tag-triggered builds.
 - [Contributing](CONTRIBUTING.md) describes how to propose and submit changes.
