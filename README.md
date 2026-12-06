@@ -4,9 +4,19 @@ Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone R
 
 Read the [documentation](https://rahul2999.github.io/rahul-tex/) or follow the [installation guide in this checkout](docs/guides/installation.md).
 
+## Download Rahul TeX
+
+[Rahul TeX v0.1.0](https://github.com/rahul2999/rahul-tex/releases/tag/v0.1.0) is the first stable release. Download the CLI for your platform.
+
+- macOS — [Apple Silicon](https://github.com/rahul2999/rahul-tex/releases/download/v0.1.0/rahul-tex-0.1.0-macos-arm64.tar.gz) or [Intel](https://github.com/rahul2999/rahul-tex/releases/download/v0.1.0/rahul-tex-0.1.0-macos-x64.tar.gz)
+- [Linux x64 (glibc)](https://github.com/rahul2999/rahul-tex/releases/download/v0.1.0/rahul-tex-0.1.0-linux-x64.tar.gz)
+- [Windows x64](https://github.com/rahul2999/rahul-tex/releases/download/v0.1.0/rahul-tex-0.1.0-windows-x64.zip)
+
+For linting and PDF preview in VS Code, install the [VS Code extension (.vsix)](https://github.com/rahul2999/rahul-tex/releases/download/v0.1.0/rahul-tex-0.1.0.vsix) alongside the CLI. Use [SHA256SUMS](https://github.com/rahul2999/rahul-tex/releases/download/v0.1.0/SHA256SUMS) to verify your downloads.
+
 ## Build and run
 
-The first binary release is in preparation. The [installation guide](docs/guides/installation.md) explains how to select a CLI archive, verify its checksum and install the accompanying VSIX when published. To try the CLI today, build from source using Git and rustup. Linux builds also require pkg-config and OpenSSL development headers. Run these commands in a terminal.
+To build the CLI from source, install Git and rustup. Linux builds also require pkg-config and OpenSSL development headers. Run these commands in a terminal.
 
 ```sh
 git clone https://github.com/rahul2999/rahul-tex.git
