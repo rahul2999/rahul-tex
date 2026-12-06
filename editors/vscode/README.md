@@ -11,6 +11,21 @@ Edit `.tex` and `.rv` files, check them locally, and open the compiled PDF besid
 
 After a build or check, the extension remembers which open project read each chapter. For a chapter shared by several documents, or to select a main file before the first build, run **Rahul TeX: Select Main Document** once in the workspace folder. This sets `rahulTex.mainFile` to a folder-relative path. Clear that setting to build independent documents directly. The compiler searches beside the main document first, then under the workspace folder.
 
+## Package registries
+
+Set `rahulTex.registries` in **User Settings (JSON)** to select the CTAN mirrors used by checks, builds and previews. For remote development, configure the setting on the extension host.
+
+```json
+{
+  "rahulTex.registries": [
+    "https://mirrors.ibiblio.org/CTAN",
+    "https://ctan.math.illinois.edu"
+  ]
+}
+```
+
+The CLI tries the listed roots in order and uses the first verified copy. An empty array inherits `RAHUL_TEX_REGISTRIES` from the extension host, then the CLI defaults. A nonempty array replaces both. [CLI registry reference](../../docs/reference/cli.md#package-registries)
+
 ## Refresh a preview on save
 
 Open a PDF with **Rahul TeX: Build and Preview**, then enable **Rahul Tex: Rebuild Preview On Save** in Settings for the workspace. You can also add this to the workspace settings file.

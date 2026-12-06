@@ -1,6 +1,7 @@
 //! Exercise the compiler with in-memory package responses and real PDF output.
 use super::{compile, Options};
 use crate::package_downloads::{Downloads, FetchError, Package, Resource};
+use crate::registries::Registries;
 use std::{cell::Cell, fs, path::Path};
 
 #[path = "../layout/pdf.rs"]
@@ -17,7 +18,7 @@ thread_local! {
     static CALLS: Cell<usize> = const { Cell::new(0) };
 }
 
-fn online(resource: &Resource, _: &Package) -> Result<Vec<u8>, FetchError> {
+fn online(resource: &Resource, _: &Package, _: &Registries) -> Result<Vec<u8>, FetchError> {
     CALLS.set(CALLS.get() + 1);
     if resource.path.ends_with(".def") {
         Ok(MAPPING.as_bytes().to_vec())
@@ -26,7 +27,7 @@ fn online(resource: &Resource, _: &Package) -> Result<Vec<u8>, FetchError> {
     }
 }
 
-fn disconnected(_: &Resource, _: &Package) -> Result<Vec<u8>, FetchError> {
+fn disconnected(_: &Resource, _: &Package, _: &Registries) -> Result<Vec<u8>, FetchError> {
     CALLS.set(CALLS.get() + 1);
     Err(FetchError::Unavailable("test network unavailable".into()))
 }
@@ -45,6 +46,7 @@ fn run(path: &Path, write_pdf: bool, downloads: &mut Downloads) -> Result<(), St
             source: path,
             root: None,
             json: true,
+            registries: vec![],
         },
         write_pdf,
         &mut inputs,
@@ -150,11 +152,11 @@ fn unavailable_face_replaces_only_affected_icons() {
     let p = tempfile::tempdir().unwrap();
     let path = p.path().join("faces.tex");
     fs::write(&path, source(r"\faPhone{} \faLinkedinIn{} \faLinkedinIn{}")).unwrap();
-    let mut downloads = Downloads::with_fetch(|r, p| {
+    let mut downloads = Downloads::with_fetch(|r, p, registries| {
         if r.path.contains("Brands") {
-            disconnected(r, p)
+            disconnected(r, p, registries)
         } else {
-            online(r, p)
+            online(r, p, registries)
         }
     });
     CALLS.set(0);
@@ -180,7 +182,7 @@ fn unknown_names_and_failed_verification_retain_the_previous_pdf() {
     run(
         &p,
         true,
-        &mut Downloads::with_fetch(|_, _| panic!("unused package")),
+        &mut Downloads::with_fetch(|_, _, _| panic!("unused package")),
     )
     .unwrap();
     let old = fs::read(p.with_extension("pdf")).unwrap();
@@ -189,7 +191,7 @@ fn unknown_names_and_failed_verification_retain_the_previous_pdf() {
         .unwrap_err()
         .contains("unknown fontawesome5 icon"));
     let mut invalid =
-        Downloads::with_fetch(|_, _| Err(FetchError::Invalid("digest mismatch".into())));
+        Downloads::with_fetch(|_, _, _| Err(FetchError::Invalid("digest mismatch".into())));
     assert!(run(&p, true, &mut invalid)
         .unwrap_err()
         .contains("digest mismatch"));

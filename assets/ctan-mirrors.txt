@@ -1,0 +1,2 @@
+https://ctan.math.illinois.edu
+https://mirrors.ibiblio.org/CTAN

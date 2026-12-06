@@ -1,4 +1,5 @@
 //! Fetch pinned package resources once per compilation, including its layout reruns.
+use crate::registries::Registries;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{hash_map::Entry, HashMap},
@@ -17,11 +18,7 @@ pub struct Resource {
     pub sha256: &'static str,
 }
 
-const MIRRORS: [&str; 2] = [
-    "https://ctan.math.illinois.edu",
-    "https://mirrors.ibiblio.org/CTAN",
-];
-
+#[derive(Debug)]
 pub enum FetchError {
     Unavailable(String),
     Invalid(String),
@@ -36,36 +33,54 @@ pub fn matches_checksum(digest: &[u8], checksum: &str) -> bool {
             .all(|(&byte, pair)| *pair == [HEX[(byte >> 4) as usize], HEX[(byte & 15) as usize]])
 }
 
+pub(super) fn read_url(url: &str, size: usize, timeout: u64) -> Result<Vec<u8>, String> {
+    let response = minreq::get(url)
+        .with_follow_redirects(false)
+        .with_timeout(timeout)
+        .send_lazy()
+        .map_err(|e| e.to_string())?;
+    if response.status_code != 200 {
+        return Err(format!("HTTP {}", response.status_code));
+    }
+    let mut bytes = Vec::with_capacity(size);
+    response
+        .take((size + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
 impl Resource {
     fn verify(&self, bytes: &[u8]) -> bool {
         bytes.len() == self.size && matches_checksum(&Sha256::digest(bytes), self.sha256)
     }
 
-    fn download(&self, package: &Package) -> Result<Vec<u8>, FetchError> {
+    fn download(&self, package: &Package, registries: &Registries) -> Result<Vec<u8>, FetchError> {
+        self.download_with(package, registries, |url, size| read_url(url, size, 4))
+    }
+
+    fn download_with(
+        &self,
+        package: &Package,
+        registries: &Registries,
+        mut request: impl FnMut(&str, usize) -> Result<Vec<u8>, String>,
+    ) -> Result<Vec<u8>, FetchError> {
         let mut failures = Vec::new();
         let mut invalid = false;
-        for mirror in MIRRORS {
+        for mirror in registries.ctan_roots() {
             let url = format!("{mirror}/{}/{}", package.ctan_path, self.path);
-            let response = minreq::get(url)
-                .with_follow_redirects(false)
-                .with_timeout(4)
-                .send_lazy();
-            let result = match response {
-                Ok(r) if r.status_code == 200 => {
-                    let mut bytes = Vec::with_capacity(self.size);
-                    match r.take(self.size as u64 + 1).read_to_end(&mut bytes) {
-                        Ok(_) if self.verify(&bytes) => return Ok(bytes),
-                        Ok(_) => {
-                            invalid = true;
-                            "size or SHA-256 mismatch".into()
-                        }
-                        Err(e) => e.to_string(),
-                    }
+            let result = match request(&url, self.size) {
+                Ok(bytes) if self.verify(&bytes) => return Ok(bytes),
+                Ok(_) => {
+                    invalid = true;
+                    "size or SHA-256 mismatch".into()
                 }
-                Ok(r) => format!("HTTP {}", r.status_code),
-                Err(e) => e.to_string(),
+                Err(e) => e,
             };
             failures.push(format!("{mirror}: {result}"));
+        }
+        if failures.is_empty() {
+            failures.push("icon resources require a CTAN root in the registry list".into());
         }
         let message = format!(
             "{} {} ({}): {}",
@@ -82,7 +97,7 @@ impl Resource {
     }
 }
 
-type Fetch = fn(&Resource, &Package) -> Result<Vec<u8>, FetchError>;
+type Fetch = fn(&Resource, &Package, &Registries) -> Result<Vec<u8>, FetchError>;
 
 pub struct Downloads {
     pub styles: crate::package_styles::Styles,
@@ -116,7 +131,7 @@ impl Downloads {
         let value = match self.resources.entry(key) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let bytes = match (self.fetch)(resource, package) {
+                let bytes = match (self.fetch)(resource, package, &self.styles.registries) {
                     Ok(bytes) => Some(bytes),
                     Err(FetchError::Invalid(message)) => return Err(message),
                     Err(FetchError::Unavailable(reason)) => {
@@ -146,5 +161,48 @@ mod tests {
         assert!(resource.verify(b"abc"));
         assert!(!resource.verify(b"abcd"));
         assert!(!resource.verify(b"bad"));
+    }
+    #[test]
+    fn icon_resources_use_only_configured_roots_and_skip_an_invalid_copy() {
+        let registries = Registries::configured(
+            &[],
+            Some("https://a.test/CTAN, https://frozen.test/archive, https://b.test".as_ref()),
+        )
+        .unwrap();
+        let resource = Resource {
+            path: "font.otf",
+            size: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        };
+        let package = Package {
+            name: "test",
+            version: "1",
+            ctan_path: "fonts/test",
+        };
+        let mut urls = Vec::new();
+        let result = resource
+            .download_with(&package, &registries, |url, _| {
+                urls.push(url.to_owned());
+                Ok(if urls.len() == 1 { b"bad" } else { b"abc" }.to_vec())
+            })
+            .unwrap();
+        assert_eq!(result, b"abc");
+        assert_eq!(
+            urls,
+            [
+                "https://a.test/CTAN/fonts/test/font.otf",
+                "https://b.test/fonts/test/font.otf"
+            ]
+        );
+        let err = resource
+            .download_with(&package, &registries, |url, _| {
+                if url.starts_with("https://a.test/") {
+                    Ok(b"bad".to_vec())
+                } else {
+                    Err("HTTP 404".into())
+                }
+            })
+            .unwrap_err();
+        assert!(matches!(err, FetchError::Invalid(_)));
     }
 }

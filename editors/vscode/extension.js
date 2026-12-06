@@ -276,7 +276,8 @@ function activate(context) {
     try {
       state.canonicalRoot ??= await fs.realpath(state.root);
       const uri = Uri.file(main);
-      const result = await runCompiler(kind, main, state.workspaceRoot, config(uri).get('executablePath'), signal);
+      const settings = config(uri);
+      const result = await runCompiler(kind, main, state.workspaceRoot, settings.get('executablePath'), signal, settings.get('registries'));
       if (signal.aborted) return;
       const inputs = result.inputs.map(file => workspacePath(state, file)).filter(Boolean);
       if (result.ok) state.inputs = new Set([main, ...inputs]);
@@ -398,7 +399,7 @@ function activate(context) {
     updateStatus();
   }
   add(workspace.onDidChangeConfiguration(event => {
-    if (event.affectsConfiguration('rahulTex.mainFile') || event.affectsConfiguration('rahulTex.executablePath')) clearProjects();
+    if (event.affectsConfiguration('rahulTex.mainFile') || event.affectsConfiguration('rahulTex.executablePath') || event.affectsConfiguration('rahulTex.registries')) clearProjects();
     if (event.affectsConfiguration('rahulTex.lintOnType')) workspace.textDocuments.forEach(liveLint);
   }));
   add(workspace.onDidChangeWorkspaceFolders(clearProjects));
