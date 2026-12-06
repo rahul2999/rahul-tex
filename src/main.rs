@@ -8,6 +8,7 @@ mod hyphenation;
 mod icons;
 mod input;
 mod layout;
+mod package_cache;
 mod package_downloads;
 #[cfg(test)]
 #[path = "../tests/support/package_icons.rs"]
@@ -215,7 +216,10 @@ fn main() -> ExitCode {
                 env::var_os("RAHUL_TEX_REGISTRIES").as_deref(),
             )
             .map_err(|e| Diagnostic::file("configuration", options.source, e))
-            .and_then(|registries| {
+            .and_then(|mut registries| {
+                if let Some(dir) = env::var_os("RAHUL_TEX_SESSION_CACHE") {
+                    registries.set_cache_directory(Path::new(&dir));
+                }
                 downloads.styles.registries = registries;
                 compile(&options, cmd == "build", &mut inputs, &mut downloads)
             });

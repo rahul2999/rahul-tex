@@ -1,6 +1,7 @@
 // node test/desktop.cjs <VS Code executable> <Rahul TeX CLI> [unpacked extension directory]
 'use strict';
 const fs = require('node:fs/promises');
+const assert = require('node:assert/strict');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -22,6 +23,9 @@ async function run() {
       proc.once('error', reject);
       proc.once('exit', (code, signal) => code === 0 ? resolve() : reject(new Error('VS Code exited with ' + (signal || code))));
     });
+    const recorded = await fs.readFile(path.join(workspace, 'cache-paths'), 'utf8');
+    const [first] = recorded.trim().split('\n');
+    await assert.rejects(fs.stat(JSON.parse(first)), { code: 'ENOENT' });
   } finally {
     await fs.rm(directory, { recursive: true, force: true, maxRetries: 3 });
   }

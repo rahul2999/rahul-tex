@@ -1,10 +1,13 @@
-use std::ffi::OsStr;
+use crate::package_cache::PackageCache;
+use sha2::{Digest, Sha256};
+use std::{ffi::OsStr, fmt::Write, path::Path};
 
 const DEFAULTS: &str = include_str!("../assets/ctan-mirrors.txt");
 
 #[derive(Default)]
 pub struct Registries {
     custom: Vec<String>,
+    pub cache: PackageCache,
 }
 
 impl Registries {
@@ -50,6 +53,24 @@ impl Registries {
             self.custom.push(url.to_owned());
         }
         Ok(())
+    }
+
+    pub fn set_cache_directory(&mut self, directory: &Path) {
+        if !directory.is_absolute() {
+            return;
+        }
+        // A custom registry list must never inherit a previous list's results.
+        let mut scope = Sha256::new();
+        scope.update([u8::from(self.uses_defaults())]);
+        for root in self.roots() {
+            scope.update(root.as_bytes());
+            scope.update([0]);
+        }
+        let mut namespace = String::with_capacity(64);
+        for byte in scope.finalize() {
+            write!(namespace, "{byte:02x}").expect("writing to a string");
+        }
+        self.cache.directory = Some(directory.join(namespace));
     }
 
     pub fn uses_defaults(&self) -> bool {

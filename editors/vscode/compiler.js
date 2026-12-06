@@ -44,15 +44,16 @@ async function executable(setting) {
   throw new CliSetupError('Rahul TeX CLI was not found. Install the CLI or set rahulTex.executablePath to the built executable.');
 }
 
-async function runCompiler(kind, main, root, setting, signal, registries = []) {
+async function runCompiler(kind, main, root, setting, signal, registries = [], cacheDirectory) {
   const program = await executable(setting);
   signal.throwIfAborted();
   const args = [kind, '--json'];
   if (root) args.push('--project-root', root);
   for (const registry of registries) args.push('--registry', registry);
   args.push('--', main);
+  const env = { ...process.env, RAHUL_TEX_SESSION_CACHE: cacheDirectory || '' };
   return new Promise((resolve, reject) => {
-    execFile(program, args, { cwd: root ?? path.dirname(main), signal, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(program, args, { env, cwd: root ?? path.dirname(main), signal, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       if (signal.aborted) return reject(signal.reason);
       if (error && error.code !== 1) {
         if (error.code === 'ENOENT' || error.code === 'EACCES') {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- VS Code checks and preview rebuilds reuse verified package downloads for the current editor session. Each build still reads the current document and its project inputs.
 - Added ordered CTAN registries for packages and icons. Set them with repeated `--registry` flags, `RAHUL_TEX_REGISTRIES`, or the VS Code `rahulTex.registries` setting. The default lookup can retrieve pinned style revisions from frozen archives.
 - Added on-demand downloads for package styles from the frozen TeX Live 2025 final catalogue. Build and check prefer project-local and built-in packages and verify downloaded archives before reading their sources.
 

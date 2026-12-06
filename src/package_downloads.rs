@@ -65,12 +65,21 @@ impl Resource {
         registries: &Registries,
         mut request: impl FnMut(&str, usize) -> Result<Vec<u8>, String>,
     ) -> Result<Vec<u8>, FetchError> {
+        if let Some(bytes) = registries
+            .cache
+            .read_verified(self.sha256, self.size, |bytes| self.verify(bytes))
+        {
+            return Ok(bytes);
+        }
         let mut failures = Vec::new();
         let mut invalid = false;
         for mirror in registries.ctan_roots() {
             let url = format!("{mirror}/{}/{}", package.ctan_path, self.path);
             let result = match request(&url, self.size) {
-                Ok(bytes) if self.verify(&bytes) => return Ok(bytes),
+                Ok(bytes) if self.verify(&bytes) => {
+                    registries.cache.store(self.sha256, &bytes);
+                    return Ok(bytes);
+                }
                 Ok(_) => {
                     invalid = true;
                     "size or SHA-256 mismatch".into()
@@ -204,5 +213,62 @@ mod tests {
             })
             .unwrap_err();
         assert!(matches!(err, FetchError::Invalid(_)));
+    }
+    #[test]
+    fn cached_icons_are_verified_and_never_hide_new_registry_settings_or_failed_downloads() {
+        let temp = tempfile::tempdir().unwrap();
+        let settings = |root: &'static str| {
+            let mut registries = Registries::configured(&[], Some(root.as_ref())).unwrap();
+            registries.set_cache_directory(temp.path());
+            registries
+        };
+        let resource = Resource {
+            path: "sample",
+            size: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        };
+        let package = Package {
+            name: "sample",
+            version: "1",
+            ctan_path: "fonts/sample",
+        };
+        let first = settings("https://a.test");
+        assert!(matches!(
+            resource.download_with(&package, &first, |_, _| Err("timeout".into())),
+            Err(FetchError::Unavailable(_))
+        ));
+        assert!(matches!(
+            resource.download_with(&package, &first, |_, _| Ok(b"bad".to_vec())),
+            Err(FetchError::Invalid(_))
+        ));
+        resource
+            .download_with(&package, &first, |_, _| Ok(b"abc".to_vec()))
+            .unwrap();
+        let next = settings("https://a.test");
+        assert_eq!(
+            resource
+                .download_with(&package, &next, |_, _| panic!("repeat download"))
+                .unwrap(),
+            b"abc"
+        );
+        assert!(matches!(
+            resource.download_with(
+                &package,
+                &settings("https://b.test/archive"),
+                |_, _| panic!("archive cannot serve icons")
+            ),
+            Err(FetchError::Unavailable(_))
+        ));
+        let stored = next.cache.directory.as_ref().unwrap().join(resource.sha256);
+        for corrupt in [b"bad".as_slice(), b"truncated!"] {
+            std::fs::write(&stored, corrupt).unwrap();
+            assert_eq!(
+                resource
+                    .download_with(&package, &next, |_, _| Ok(b"abc".to_vec()))
+                    .unwrap(),
+                b"abc"
+            );
+            assert_eq!(std::fs::read(&stored).unwrap(), b"abc");
+        }
     }
 }
