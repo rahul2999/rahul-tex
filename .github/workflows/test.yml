@@ -52,6 +52,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - run: python3 -m unittest discover -s tools -p test_package_index.py
       - run: python3 -m unittest discover -s benchmarks
       - run: python3.12 -m unittest discover -s tools/release
       - run: npm test --prefix editors/vscode

@@ -15,6 +15,7 @@ mod package_icon_tests;
 mod package_styles;
 mod parser;
 mod pdf;
+mod registries;
 mod structure;
 mod version;
 mod widths;
@@ -28,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "Usage: rahul-tex <build|check> [--json] [--project-root <directory>] <document.tex|document.rv>\nBuild writes a PDF beside the source. Check validates without writing a PDF.\nUse --licenses for bundled asset notices.";
+    "Usage: rahul-tex <build|check> [--json] [--project-root <directory>] [--registry <https-url>]... <document.tex|document.rv>\nBuild writes a PDF beside the source. Check validates without writing a PDF.\nRepeat --registry to set the lookup order, or set RAHUL_TEX_REGISTRIES to comma-separated HTTPS registry URLs.\nUse --licenses for bundled asset notices.";
 
 fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // A sibling temporary file keeps the final rename on the same filesystem.
@@ -142,6 +143,7 @@ struct Options<'a> {
     source: &'a Path,
     root: Option<&'a Path>,
     json: bool,
+    registries: Vec<&'a OsStr>,
 }
 
 impl<'a> Options<'a> {
@@ -151,11 +153,14 @@ impl<'a> Options<'a> {
         let mut source = None;
         let mut json = false;
         let mut positional = false;
+        let mut registries = Vec::new();
         while let Some(arg) = args.next() {
             if !positional && arg == "--" {
                 positional = true;
             } else if !positional && arg == "--json" && !json {
                 json = true;
+            } else if !positional && arg == "--registry" {
+                registries.push(args.next()?.as_os_str());
             } else if !positional && arg == "--project-root" && root.is_none() {
                 root = Some(Path::new(args.next()?));
             } else {
@@ -169,6 +174,7 @@ impl<'a> Options<'a> {
             source: source?,
             root,
             json,
+            registries,
         })
     }
 }
@@ -204,7 +210,15 @@ fn main() -> ExitCode {
             };
             let mut inputs = Vec::new();
             let mut downloads = package_downloads::Downloads::default();
-            let result = compile(&options, cmd == "build", &mut inputs, &mut downloads);
+            let result = registries::Registries::configured(
+                &options.registries,
+                env::var_os("RAHUL_TEX_REGISTRIES").as_deref(),
+            )
+            .map_err(|e| Diagnostic::file("configuration", options.source, e))
+            .and_then(|registries| {
+                downloads.styles.registries = registries;
+                compile(&options, cmd == "build", &mut inputs, &mut downloads)
+            });
             if let Some(message) = downloads.warning {
                 eprintln!("warning: {message}");
             }

@@ -3,8 +3,8 @@
 ## Commands
 
 ```text
-rahul-tex build [--json] [--project-root <directory>] <source>
-rahul-tex check [--json] [--project-root <directory>] <source>
+rahul-tex build [--json] [--project-root <directory>] [--registry <https-url>]... <source>
+rahul-tex check [--json] [--project-root <directory>] [--registry <https-url>]... <source>
 ```
 
 | Command | Result |
@@ -20,6 +20,7 @@ rahul-tex check [--json] [--project-root <directory>] <source>
 | Option | Use |
 | --- | --- |
 | `--project-root <directory>` | Allows a nested entry point to use shared inputs under the chosen project directory. |
+| `--registry <https-url>` | Use a CTAN root or a frozen TeX Live archive directory for package downloads. Repeat this option to set the lookup order. |
 | `--json` | Writes one JSON object to standard output for a valid build or check invocation. |
 | `--` | Ends option parsing so a filename beginning with a dash can be passed as the source. |
 
@@ -27,6 +28,31 @@ rahul-tex check [--json] [--project-root <directory>] <source>
 rahul-tex build --project-root . edition/main.rv
 rahul-tex check --json -- -draft.tex
 ```
+
+## Package registries
+
+Both commands accept an ordered list of HTTPS registries. For a single invocation, pass one `--registry` per mirror.
+
+```sh
+rahul-tex build --registry https://mirrors.ibiblio.org/CTAN --registry https://ctan.math.illinois.edu main.tex
+```
+
+For a persistent preference, set `RAHUL_TEX_REGISTRIES` to a comma-separated list in your shell environment. For example, in a POSIX shell:
+
+```sh
+export RAHUL_TEX_REGISTRIES="https://mirrors.ibiblio.org/CTAN,https://ctan.math.illinois.edu"
+rahul-tex check main.rv
+```
+
+The command-line list takes precedence over the entire environment list. The compiler tries your registries in order, skips duplicate roots, and uses the first copy that matches the pinned size and checksum. A custom list replaces all built-in download locations. To use the defaults, omit the flags and unset the variable. By default, the CLI tries CTAN mirrors and then frozen archives for older style revisions.
+
+Use a CTAN root for a general mirror or a URL ending in `/archive` for a frozen TeX Live package archive. Each URL must serve files directly over HTTPS. A CTAN mirror serving style bundles needs `systems/texlive/tlnet/archive/<bundle>.r<revision>.tar.xz` beneath that root. A registry serving Font Awesome assets needs the package’s `fonts/fontawesome5/` tree. For a frozen archive, place `<bundle>.tar.xz` directly in the archive directory. Only CTAN roots are queried for icon assets. To combine a live mirror and a frozen one, for example:
+
+```sh
+rahul-tex check --registry https://mirrors.ibiblio.org/CTAN --registry https://ftp.tu-chemnitz.de/pub/tug/historic/systems/texlive/2025/tlnet-final/archive main.rv
+```
+
+For a private mirror, retain the revisions required by your installed compiler. The CLI uses the same package pins with every registry. [Downloaded packages](../compatibility.md#downloaded-packages)
 
 ## Pin the compiler version
 
@@ -62,4 +88,4 @@ A check returns `null` for `pdf`. A compilation failure returns `ok: false`, `pd
 | `1` | Compilation or file I/O failed. |
 | `2` | The invocation was invalid. Usage is printed on standard error. |
 
-Diagnostics have a category, message and file. A source location includes a one-based line and column. Categories are `input`, `version`, `source`, `layout` and `output`. [Document compatibility and diagnostic details](../compatibility.md#checking-documents-and-reading-diagnostics)
+Diagnostics have a category, message and file. A source location includes a one-based line and column. Categories are `configuration`, `input`, `version`, `source`, `layout` and `output`. [Document compatibility and diagnostic details](../compatibility.md#checking-documents-and-reading-diagnostics)

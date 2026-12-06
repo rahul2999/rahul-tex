@@ -41,3 +41,17 @@ test('ordinary document errors keep their source location and compiler output', 
     'console.log(JSON.stringify(require("./response.json"))); console.error("compiler detail"); process.exitCode = 1;');
   assert.deepEqual(await check(), { ...result, log: 'compiler detail' });
 });
+
+for (const kind of ['build', 'check']) {
+  test(kind + ' forwards registry roots in order before the filename', async t => {
+    const { root } = await fixture(t);
+    const main = path.join(root, 'sample.tex');
+    const registries = ['https://first.example/ctan', 'https://second.example'];
+    await fs.writeFile(path.join(root, kind),
+      'console.log(JSON.stringify({ ok: true, inputs: [], diagnostics: [], pdf: ' +
+      JSON.stringify(kind === 'build' ? path.join(root, 'sample.pdf') : null) +
+      ' })); console.error(JSON.stringify(process.argv.slice(2)));');
+    const { log } = await runCompiler(kind, main, root, process.execPath, new AbortController().signal, registries);
+    assert.deepEqual(JSON.parse(log), ['--json', '--project-root', root, '--registry', registries[0], '--registry', registries[1], '--', main]);
+  });
+}

@@ -5,7 +5,7 @@ use std::{cell::Cell, fs, path::Path};
 const FIXTURE: &[u8] = include_bytes!("../fixtures/package-style.tar.xz");
 thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; }
 
-fn sample(archive: Archive, budget: usize) -> Result<Files, String> {
+fn sample(archive: Archive, budget: usize, _: &Registries) -> Result<Files, String> {
     CALLS.set(CALLS.get() + 1);
     match archive.name {
         "tools" => unpack(FIXTURE, budget),
@@ -20,7 +20,7 @@ fn sample(archive: Archive, budget: usize) -> Result<Files, String> {
 fn run(
     path: &Path,
     build: bool,
-    fetch: fn(Archive, usize) -> Result<Files, String>,
+    fetch: fn(Archive, usize, &Registries) -> Result<Files, String>,
 ) -> Result<(), Diagnostic> {
     let mut downloads = Downloads::default();
     downloads.styles.fetch = fetch;
@@ -30,6 +30,7 @@ fn run(
             source: path,
             root: None,
             json: true,
+            registries: vec![],
         },
         build,
         &mut inputs,
@@ -39,9 +40,14 @@ fn run(
     result.map(|_| ())
 }
 
+fn fixture_archive() -> Archive {
+    Archive { name: "example", revision: 42, size: FIXTURE.len(), checksum:
+        "17918b3e3dd97c35401658b69685bfa46668c396a55c35554e648e184503898d1e25e9fd92e1abdd454a1a5ff9fa6ec4a6330ee69f3d2e6d5a99e2d1eaa1f246" }
+}
+
 #[test]
 fn index_resolves_style_to_its_owning_archive_and_exact_path() {
-    let index = catalogue();
+    let index = &registry().styles;
     assert_eq!(index["xspace"].archive.name, "tools");
     assert_eq!(index["xspace"].path, "tex/latex/tools/xspace.sty");
     assert_eq!(index["leftidx"].archive.name, "leftidx");
@@ -49,14 +55,13 @@ fn index_resolves_style_to_its_owning_archive_and_exact_path() {
         assert!(valid_component(name) && valid_component(style.archive.name));
         assert!(style.path.split('/').all(valid_component));
         assert_eq!(style.archive.checksum.len(), 128);
-        assert!(style.archive.size > 0);
+        assert!(style.archive.size > 0 && style.archive.revision > 0);
     }
 }
 
 #[test]
 fn archive_integrity_limits_and_member_selection() {
-    let archive = Archive { name: "example", size: FIXTURE.len(), checksum:
-        "17918b3e3dd97c35401658b69685bfa46668c396a55c35554e648e184503898d1e25e9fd92e1abdd454a1a5ff9fa6ec4a6330ee69f3d2e6d5a99e2d1eaa1f246" };
+    let archive = fixture_archive();
     assert!(archive.verify(FIXTURE));
     assert!(!archive.verify(&FIXTURE[1..]));
     let mut bad = FIXTURE.to_vec();
@@ -116,7 +121,7 @@ fn local_and_native_packages_take_precedence_and_missing_styles_preserve_pdf() {
     let local = dir.path().join("xspace.sty");
     fs::write(&local, r"\newcommand{\message}{Local}").unwrap();
     fs::write(&path, r"\documentclass{article}\usepackage{xspace,graphicx}\begin{document}\message\end{document}").unwrap();
-    let no_network = |_, _| panic!("unexpected network call");
+    let no_network = |_, _, _: &Registries| panic!("unexpected network call");
     run(&path, true, no_network).unwrap_or_else(|e| panic!("{e}"));
     let pdf = fs::read(path.with_extension("pdf")).unwrap();
     fs::remove_file(local).unwrap();
@@ -126,7 +131,7 @@ fn local_and_native_packages_take_precedence_and_missing_styles_preserve_pdf() {
         ("../outside", "project-relative"),
     ] {
         fs::write(&path, format!("\\documentclass{{article}}\n\\usepackage{{{name}}}\n\\begin{{document}}OK\\end{{document}}")).unwrap();
-        let err = run(&path, true, |_, _| Err("test mirror unavailable".into())).unwrap_err();
+        let err = run(&path, true, |_, _, _| Err("test mirror unavailable".into())).unwrap_err();
         assert!(err.message.contains(expected), "{}", err.message);
         assert_eq!(err.location, Some((2, 1)));
         assert_eq!(fs::read(path.with_extension("pdf")).unwrap(), pdf);
@@ -166,6 +171,7 @@ fn downloaded_errors_link_the_request_to_the_offending_package_line() {
                 source: &path,
                 root: None,
                 json: true,
+                registries: vec![],
             },
             false,
             &mut vec![],
@@ -180,4 +186,77 @@ fn downloaded_errors_link_the_request_to_the_offending_package_line() {
             err.message
         );
     }
+}
+
+#[test]
+fn custom_registries_verify_each_archive_and_stop_at_first_valid_copy() {
+    use std::ffi::OsStr;
+    let registries = Registries::configured(
+        &[
+            OsStr::new("https://first.test/ctan/"),
+            OsStr::new("https://second.test/final/archive/"),
+            OsStr::new("https://third.test"),
+            OsStr::new("https://unused.test"),
+        ],
+        None,
+    )
+    .unwrap();
+    let mut attempted = Vec::new();
+    let archive = fixture_archive();
+    let files = archive
+        .fetch_with(SOURCE_LIMIT, &registries, |url, size| {
+            assert_eq!(size, FIXTURE.len());
+            attempted.push(url.to_owned());
+            match attempted.len() {
+                1 => Err("HTTP 404".into()),
+                2 => Ok(vec![0; size]),
+                3 => Ok(FIXTURE.to_vec()),
+                _ => panic!("unexpected request"),
+            }
+        })
+        .unwrap();
+    assert!(files.contains_key("tex/latex/tools/words.def"));
+    let path = "/systems/texlive/tlnet/archive/example.r42.tar.xz";
+    assert_eq!(
+        attempted,
+        [
+            format!("https://first.test/ctan{path}"),
+            "https://second.test/final/archive/example.tar.xz".into(),
+            format!("https://third.test{path}"),
+        ]
+    );
+    let mut misses = 0;
+    let err = archive
+        .fetch_with(SOURCE_LIMIT, &registries, |_, _| {
+            misses += 1;
+            Ok(FIXTURE[1..].to_vec())
+        })
+        .unwrap_err();
+    assert_eq!(misses, 4, "custom registries replace every default host");
+    assert!(err.contains("size or SHA-512 mismatch"));
+}
+
+#[test]
+fn defaults_use_retained_snapshot_when_ctan_moves_on() {
+    let registries = Registries::default();
+    let mut attempts = Vec::new();
+    fixture_archive()
+        .fetch_with(SOURCE_LIMIT, &registries, |url, _| {
+            attempts.push(url.to_owned());
+            if url.ends_with("/archive/example.r42.tar.xz") {
+                Err("HTTP 404".into())
+            } else {
+                Ok(FIXTURE.to_vec())
+            }
+        })
+        .unwrap();
+    let mut expected: Vec<_> = registries
+        .ctan_roots()
+        .map(|root| format!("{root}/systems/texlive/tlnet/archive/example.r42.tar.xz"))
+        .collect();
+    expected.push(format!(
+        "{}/archive/example.tar.xz",
+        registry().snapshots[0]
+    ));
+    assert_eq!(attempts, expected);
 }

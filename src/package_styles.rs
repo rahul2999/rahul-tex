@@ -1,13 +1,10 @@
-//! Resolve runtime style paths against the frozen TeX Live catalogue.
+//! Resolve runtime style paths through the pinned CTAN TeX Live registry.
 use std::{collections::HashMap, io::Read, sync::OnceLock};
 
+use crate::registries::Registries;
 use lzma_rust2::XzReader;
 use sha2::{Digest, Sha512};
 
-const REPOSITORIES: [&str; 2] = [
-    "https://ftp.tu-chemnitz.de/pub/tug/historic/systems/texlive/2025/tlnet-final",
-    "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final",
-];
 const MIB: usize = 1024 * 1024;
 const ARCHIVE_LIMIT: usize = 4 * MIB;
 const TAR_LIMIT: usize = 16 * MIB;
@@ -17,6 +14,7 @@ const BUNDLE_LIMIT: usize = 32;
 #[derive(Clone, Copy)]
 struct Archive {
     name: &'static str,
+    revision: u32,
     size: usize,
     checksum: &'static str,
 }
@@ -27,10 +25,15 @@ struct Style {
     path: &'static str,
 }
 
-fn catalogue() -> &'static HashMap<&'static str, Style> {
+struct Registry {
+    snapshots: Vec<&'static str>,
+    styles: HashMap<&'static str, Style>,
+}
+
+fn registry() -> &'static Registry {
     static TEXT: OnceLock<String> = OnceLock::new();
-    static STYLES: OnceLock<HashMap<&str, Style>> = OnceLock::new();
-    STYLES.get_or_init(|| {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
         let text = TEXT.get_or_init(|| {
             let bytes = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
                 include_bytes!("../assets/package-index.zlib"),
@@ -40,10 +43,16 @@ fn catalogue() -> &'static HashMap<&'static str, Style> {
             String::from_utf8(bytes).expect("UTF-8 TeX Live index")
         });
         let mut styles = HashMap::new();
-        for row in text.lines() {
+        let (header, rows) = text
+            .split_once("\n\n")
+            .expect("registry header and package rows");
+        // The first line pins the source catalogue for the maintenance tool.
+        let snapshots = header.lines().skip(1).collect();
+        for row in rows.lines() {
             let mut fields = row.split_ascii_whitespace();
             let archive = Archive {
                 name: fields.next().unwrap(),
+                revision: fields.next().unwrap().parse().unwrap(),
                 size: fields.next().unwrap().parse().unwrap(),
                 checksum: fields.next().unwrap(),
             };
@@ -57,7 +66,7 @@ fn catalogue() -> &'static HashMap<&'static str, Style> {
                 styles.insert(name, Style { archive, path });
             }
         }
-        styles
+        Registry { snapshots, styles }
     })
 }
 
@@ -124,33 +133,29 @@ impl Archive {
             && crate::package_downloads::matches_checksum(&Sha512::digest(bytes), self.checksum)
     }
 
-    fn fetch(self, budget: usize) -> Result<Files, String> {
+    fn fetch(self, budget: usize, registries: &Registries) -> Result<Files, String> {
+        self.fetch_with(budget, registries, |url, size| {
+            crate::package_downloads::read_url(url, size, 8)
+        })
+    }
+
+    fn fetch_with(
+        self,
+        budget: usize,
+        registries: &Registries,
+        mut request: impl FnMut(&str, usize) -> Result<Vec<u8>, String>,
+    ) -> Result<Files, String> {
         if self.size > ARCHIVE_LIMIT {
             return Err("compressed package archive exceeds 4 MiB".into());
         }
         let mut failures = Vec::new();
-        for repository in REPOSITORIES {
-            let url = format!("{repository}/archive/{}.tar.xz", self.name);
-            let result = minreq::get(&url)
-                .with_follow_redirects(false)
-                .with_timeout(8)
-                .send_lazy();
-            let reason = match result {
-                Ok(response) if response.status_code == 200 => {
-                    let mut bytes = Vec::with_capacity(self.size);
-                    match response
-                        .take((self.size + 1) as u64)
-                        .read_to_end(&mut bytes)
-                    {
-                        Ok(_) if self.verify(&bytes) => return unpack(&bytes, budget),
-                        Ok(_) => "package size or SHA-512 mismatch".into(),
-                        Err(e) => e.to_string(),
-                    }
-                }
-                Ok(response) => format!("HTTP {}", response.status_code),
-                Err(e) => e.to_string(),
+        for url in registries.archive_urls(self.name, self.revision, &registry().snapshots) {
+            let reason = match request(&url, self.size) {
+                Ok(bytes) if self.verify(&bytes) => return unpack(&bytes, budget),
+                Ok(_) => "package size or SHA-512 mismatch".into(),
+                Err(e) => e,
             };
-            failures.push(format!("{repository}: {reason}"));
+            failures.push(format!("{url}: {reason}"));
         }
         Err(failures.join("; "))
     }
@@ -159,7 +164,8 @@ impl Archive {
 pub struct Styles {
     archives: HashMap<&'static str, Files>,
     remaining: usize,
-    fetch: fn(Archive, usize) -> Result<Files, String>,
+    pub(crate) registries: Registries,
+    fetch: fn(Archive, usize, &Registries) -> Result<Files, String>,
 }
 
 impl Default for Styles {
@@ -167,6 +173,7 @@ impl Default for Styles {
         Self {
             archives: HashMap::new(),
             remaining: SOURCE_LIMIT,
+            registries: Registries::default(),
             fetch: Archive::fetch,
         }
     }
@@ -179,13 +186,13 @@ impl Styles {
         if !valid_component(name) {
             return Err(missing());
         }
-        let style = catalogue().get(name).ok_or_else(missing)?;
+        let style = registry().styles.get(name).ok_or_else(missing)?;
         let bundle = style.archive.name;
         if !self.archives.contains_key(bundle) {
             if self.archives.len() >= BUNDLE_LIMIT {
                 return Err("downloaded package count limit exceeded".into());
             }
-            let files = (self.fetch)(style.archive, self.remaining).map_err(|reason| {
+            let files = (self.fetch)(style.archive, self.remaining, &self.registries).map_err(|reason| {
                 format!("cannot load {name}.sty from TeX Live package {bundle}: {reason}. Place a compatible {name}.sty in the project for an offline build.")
             })?;
             self.remaining -= files.values().map(Vec::len).sum::<usize>();

@@ -44,7 +44,7 @@ pub(super) fn require_format(input: &mut Input, at: usize) -> Result<()> {
             "expected a LaTeX format date in YYYY-MM-DD or YYYY/MM/DD form",
         ));
     }
-    // The format date recorded in latex.ltx in the package catalogue's snapshot.
+    // LaTeX format date supported by this implementation, independent of mirror selection.
     if date.as_str() > "2025-11-01" {
         return Err(Error::new(
             at,

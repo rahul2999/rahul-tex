@@ -107,7 +107,9 @@ Research \amp{} Development: $1 \lt 2$.
 \end{document}
 ```
 
-Each compilation downloads a required bundle once over HTTPS and checks its size and SHA-512 digest. Package options, nested dependencies and repeated requests follow the same rules as local styles. A downloaded style can use braced `\input` to read adjacent `.tex`, `.def`, `.cfg` and `.sty` files from its own bundle. Entries stay in memory until the command exits. Use a project-local style and its dependencies when a document needs to build offline.
+Each compilation requests the pinned bundle revision from CTAN over HTTPS, checks its size and SHA-512 digest, and reuses the verified bundle across layout passes. With the default settings, a frozen copy supplies revisions that CTAN mirrors have retired. You can choose the registries and their lookup order for styles and icons. [Registry configuration](reference/cli.md#package-registries)
+
+Package options, nested dependencies and repeated requests follow the same rules as local styles. A downloaded style can use braced `\input` to read adjacent `.tex`, `.def`, `.cfg` and `.sty` files from its own bundle. Entries stay in memory until the command exits. Use a project-local style and its dependencies when a document needs to build offline.
 
 The catalogue identifies available files. Actual rendering depends on the compiler’s support for the commands they use. A style declaring a minimum LaTeX2e format date can request up to 2025-11-01, the kernel date in this snapshot. A missing required package, a failed verification or an unsupported command produces a diagnostic and preserves the previous PDF. Errors in downloaded code identify the package file and line and point the editor to the requesting declaration. Bare package names are eligible for download. Explicit paths such as `parts/survey-math` resolve within the project.
 
@@ -154,7 +156,7 @@ Each invocation keeps the verified mapping and font bytes in memory for its own 
 
 Downloaded bytes must match the pinned size and SHA-256 digest. An integrity failure or an unknown name in a successfully downloaded mapping still produces a source error and preserves the last successful PDF.
 
-Automatic resource downloads currently cover `fontawesome5`. Other packages continue to use built-in support or project-local style files.
+The icon loader downloads individual Font Awesome resources. Other downloadable styles use the [package catalogue](#downloaded-packages).
 
 ### Changing the layout between pages
 

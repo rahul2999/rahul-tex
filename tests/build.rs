@@ -2638,3 +2638,44 @@ fn icon_package_declarations_and_project_styles_work_without_downloads() {
         .success());
     assert!(p.pdf("note.pdf").contains("Local label"));
 }
+
+#[test]
+fn registry_options_override_environment_for_build_and_check() {
+    let project = Project::new();
+    for source in ["sample.tex", "sample.rv"] {
+        let path = project.0.join(source);
+        fs::write(
+            &path,
+            r"\documentclass{article}\begin{document}Sample\end{document}",
+        )
+        .unwrap();
+        for command in ["build", "check"] {
+            let invoke = |flags: &[&str]| {
+                Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+                    .env("RAHUL_TEX_REGISTRIES", "https://a.test,http://invalid.test")
+                    .args([command, "--json"])
+                    .args(flags)
+                    .arg("--")
+                    .arg(&path)
+                    .output()
+                    .unwrap()
+            };
+            let ok = invoke(&[
+                "--registry",
+                "https://mirror-one.test/CTAN",
+                "--registry",
+                "https://mirror-two.test",
+            ]);
+            assert!(ok.status.success());
+            let saved = fs::read(path.with_extension("pdf")).unwrap();
+            let failure = invoke(&[]);
+            assert_eq!(failure.status.code(), Some(1));
+            let message = String::from_utf8(failure.stdout).unwrap();
+            assert!(
+                message.contains("\"category\":\"configuration\"")
+                    && message.contains("HTTPS CTAN registry root")
+            );
+            assert_eq!(fs::read(path.with_extension("pdf")).unwrap(), saved);
+        }
+    }
+}

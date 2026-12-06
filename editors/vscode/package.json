@@ -99,6 +99,13 @@
           "scope": "machine",
           "description": "Absolute path to the local Rahul TeX executable, or its executable name on PATH."
         },
+        "rahulTex.registries": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^https://" },
+          "default": [],
+          "scope": "machine",
+          "description": "HTTPS CTAN roots or frozen TeX Live /archive directories for package downloads, in lookup order. Leave empty to use RAHUL_TEX_REGISTRIES or the compiler defaults."
+        },
         "rahulTex.lintOnType": {
           "type": "boolean",
           "default": true,
