@@ -10,8 +10,8 @@ Report ordinary problems in [GitHub Issues](https://github.com/rahul2999/rahul-t
 
 ```sh
 cargo fmt --all --check
-cargo clippy --all-targets --locked --offline -- -D warnings
-cargo test --locked --offline
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
 ```
 
 For extension changes, run `npm test --prefix editors/vscode`. For benchmark changes, run `python3 -m unittest discover -s benchmarks` and validate a timed build. For release tooling, run `python3 -m unittest discover -s tools/release` with Python 3.12. The [benchmark guide](benchmarks/README.md) and [release guide](docs/releases.md) cover full verification.

@@ -12,13 +12,13 @@ Rahul TeX is in development. Build the CLI from source using Git and rustup. Lin
 git clone https://github.com/rahul2999/rahul-tex.git
 cd rahul-tex
 rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-cargo install --path . --locked --offline
+cargo install --path . --locked
 rahul-tex build examples/hello.tex
 ```
 
 The last command prints `examples/hello.pdf`. Open it in any PDF viewer. Building [hello.rv](examples/hello.rv) produces the same PDF. Cargo installs the executable in its bin directory. With rustup’s defaults this is `~/.cargo/bin` on macOS and Linux or `%USERPROFILE%\.cargo\bin` on Windows. Add that directory to PATH if the shell cannot find `rahul-tex`.
 
-To run from a checkout, use `cargo build --release --locked --offline`. The executable is `target/release/rahul-tex` on macOS and Linux or `target\release\rahul-tex.exe` on Windows. The repository vendors the Rust dependencies. Installing the pinned toolchain is a one-time prerequisite for offline builds.
+To run from a checkout, use `cargo build --release --locked`. The executable is `target/release/rahul-tex` on macOS and Linux or `target\release\rahul-tex.exe` on Windows. On the first build, Cargo downloads the dependencies pinned in `Cargo.lock` from crates.io and caches them for later builds.
 
 ## Build or check a project
 

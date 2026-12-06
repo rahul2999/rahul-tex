@@ -1,7 +1,3 @@
-# Cargo verifies the vendored files byte for byte on every platform.
-vendor/** -text -whitespace linguist-vendored
-# Upstream Markdown underlines can look like seven-character conflict markers.
-vendor/*/README.md conflict-marker-size=32
 *.glyphs binary
 
 # The PDF layout tests compare these records with LF-delimited compiler output.

@@ -5,7 +5,7 @@ Edit `.tex` and `.rv` files, check them locally, and open the compiled PDF besid
 ## Install and build
 
 1. Use desktop VS Code 1.149 or later with the built-in LaTeX and PDF Preview extensions enabled.
-2. Install the Rahul TeX CLI with support for `check --json` on the extension host. Add it to PATH, or set **Rahul Tex: Executable Path** in your user settings to the absolute path to the executable. In a source checkout, `cargo build --release --locked --offline` creates `target/release/rahul-tex` (`rahul-tex.exe` on Windows).
+2. Install the Rahul TeX CLI with support for `check --json` on the extension host. Add it to PATH, or set **Rahul Tex: Executable Path** in your user settings to the absolute path to the executable. In a source checkout, `cargo build --release --locked` creates `target/release/rahul-tex` (`rahul-tex.exe` on Windows).
 3. Choose **Extensions: Install from VSIX…** and select the Rahul TeX VSIX. Open a trusted folder and a saved source file.
 4. Run **Rahul TeX: Build and Preview** from the editor title bar or Command Palette. It saves your source, builds a sibling PDF, and opens the actual PDF in VS Code’s viewer. Run the command again to refresh it, or enable automatic preview updates below. A failed build leaves the last successful PDF available and reports the error in Problems.
 

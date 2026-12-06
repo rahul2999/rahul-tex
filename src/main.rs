@@ -186,7 +186,7 @@ fn main() -> ExitCode {
                 "\n",
                 include_str!("../assets/png-licenses.txt"),
                 "\nJPEG decoder (MIT license)\n",
-                include_str!("../vendor/jpeg-decoder/LICENSE-MIT"),
+                include_str!("../assets/jpeg-decoder-license.txt"),
                 "\n",
                 include_str!("../assets/vector-licenses.txt"),
                 "\n",

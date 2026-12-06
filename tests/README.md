@@ -1,6 +1,6 @@
 # Test plan
 
-Run `cargo test --locked --offline` for the implemented compiler subset. Pull requests and pushes to main run this suite on Linux, macOS and Windows. Linux also runs formatting, Clippy and the editor, benchmark and release-tool checks.
+Run `cargo test --locked` for the implemented compiler subset. Pull requests and pushes to main run this suite on Linux, macOS and Windows. Linux also runs formatting, Clippy and the editor, benchmark and release-tool checks.
 
 Run `python3 -m unittest discover -s benchmarks` to test benchmark output validation. The [benchmark guide](../benchmarks/README.md) includes the full multi-compiler run.
 
@@ -12,11 +12,11 @@ Additional synthetic cases exercise report lists and footnotes, two-column confe
 
 Tests cover local class inheritance, scoped and delimited macro parameters, conditional branches, custom environments, piecewise equations, page references and float pages. Original TrueType and CFF fixtures verify contextual glyph selection, ligature widths, embedded subsets and Unicode text mappings. The scale benchmark checks the ordered content, margins and paper size on every requested page.
 
-The icon tests inject package responses in memory. They check glyph metrics against the original miniature font, disconnected builds, per-face failures, links, contents entries and recovery on the next build. The suite runs without network access.
+The icon tests inject package responses in memory. They check glyph metrics against the original miniature font, disconnected builds, per-face failures, links, contents entries and recovery on the next build. Once Cargo has fetched the locked dependencies, the tests run without network access.
 
 ## PDF layout tests
 
-Run `cargo test --locked --offline --test build layout::` for the PDF layout suite. Pass a narrower name such as `layout::specimens::tables::tabular` to run a single family of tests. The layout specimens exercise both `.tex` and `.rv`. For package icon specimens, run `cargo test --locked --offline --bin rahul-tex package_icon_tests` to exercise the same compiler with controlled download responses. The two builds must produce identical bytes. The test runner needs only the vendored Rust dependencies.
+Run `cargo test --locked --test build layout::` for the PDF layout suite. Pass a narrower name such as `layout::specimens::tables::tabular` to run a single family of tests. The layout specimens exercise both `.tex` and `.rv`. For package icon specimens, run `cargo test --locked --bin rahul-tex package_icon_tests` to exercise the same compiler with controlled download responses. The two builds must produce identical bytes.
 
 - The [geometry assertions](layout/mod.rs) compute expected positions from paper sizes, margins, TeX units, font metrics and line spacing. They also check font scope, wrapping, alignment, heading placement, reading order, page boundaries, footnote reservation and repeated table headers. Long synthetic documents exercise the same rules across page breaks and changes of geometry.
 - The [element specimens](layout/specimens) isolate a command, environment or document feature. The [expected records](fixtures/layout) describe physical pages, text runs, baselines, font names and sizes, word spacing, paths, image transforms, link rectangles and destinations. Coordinates use PDF points from the lower-left corner. Text positions are recorded to two decimal places. Identical records across distinct source cases are expected when commands are aliases.
