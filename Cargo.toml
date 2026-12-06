@@ -9,8 +9,10 @@ repository = "https://github.com/rahul2999/rahul-tex"
 readme = "README.md"
 
 [dependencies]
+lzma-rust2 = { version = "0.26.0", default-features = false, features = ["std", "xz"] }
+tar = { version = "0.4.46", default-features = false }
 minreq = { version = "3.0.0", features = ["https-native-tls"] }
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 rustybuzz = "0.20.1"
 subsetter = { version = "0.2.6", default-features = false }
 unicode-bidi = "0.3.18"

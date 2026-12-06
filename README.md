@@ -1,6 +1,6 @@
 # Rahul TeX
 
-Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone Rust CLI from a terminal, or use it in VS Code for linting and side-by-side preview. Both `.tex` and `.rv` contain ordinary LaTeX and use the same compiler. The executable includes its standard fonts and graphics readers. Each build that uses package icons downloads the required resources into memory. If they are unreachable, the PDF shows a question mark in place of each affected icon.
+Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone Rust CLI from a terminal, or use it in VS Code for linting and side-by-side preview. Both `.tex` and `.rv` contain ordinary LaTeX and use the same compiler. The executable includes its standard fonts and graphics readers. When a document requests a package, the CLI checks for a local style and built-in support, then downloads the matching style from a pinned TeX Live catalogue. Package archives stay in memory for the current compilation. [Package support](docs/compatibility.md#downloaded-packages)
 
 Read the [documentation](https://rahul2999.github.io/rahul-tex/) or follow the [installation guide in this checkout](docs/guides/installation.md).
 
