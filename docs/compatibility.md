@@ -95,7 +95,23 @@ Use `\usepackage{field-notes}` for `field-notes.sty` next to the main file, or `
 
 Local packages can use `\newcommand`, `\renewcommand` and `\providecommand`, including private command names containing `@`. Use `\DeclareOption` and `\ExecuteOptions` for named options and defaults. `\ProcessOptions` uses declaration order and `\ProcessOptions*` uses request order. A wildcard handler can forward `\CurrentOption` with `\PassOptionsToPackage`. `\RequirePackageWithOptions` forwards the current package's requested options. [Example package](../tests/fixtures/documents/parts/survey-names.sty)
 
-A package must use commands the standalone compiler implements. Unknown packages identify the missing file, and unsupported commands in a supplied package identify the source line.
+### Downloaded packages
+
+For each `\usepackage` or `\RequirePackage`, both `build` and `check` look for a project-local `.sty` first, then a built-in package, then a style in the frozen TeX Live 2025 final catalogue. The catalogue maps style names to their distribution bundles. For example, this document downloads `sgmlcmpt.sty` from the `jknapltx` bundle and uses its macros.
+
+```tex
+\documentclass{article}
+\usepackage{sgmlcmpt}
+\begin{document}
+Research \amp{} Development: $1 \lt 2$.
+\end{document}
+```
+
+Each compilation downloads a required bundle once over HTTPS and checks its size and SHA-512 digest. Package options, nested dependencies and repeated requests follow the same rules as local styles. A downloaded style can use braced `\input` to read adjacent `.tex`, `.def`, `.cfg` and `.sty` files from its own bundle. Entries stay in memory until the command exits. Use a project-local style and its dependencies when a document needs to build offline.
+
+The catalogue identifies available files. Actual rendering depends on the compiler’s support for the commands they use. A style declaring a minimum LaTeX2e format date can request up to 2025-11-01, the kernel date in this snapshot. A missing required package, a failed verification or an unsupported command produces a diagnostic and preserves the previous PDF. Errors in downloaded code identify the package file and line and point the editor to the requesting declaration. Bare package names are eligible for download. Explicit paths such as `parts/survey-math` resolve within the project.
+
+### Built-in packages
 
 | Native package | Supported usage |
 | --- | --- |

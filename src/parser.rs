@@ -827,10 +827,10 @@ impl Parser<'_> {
                         flow.block(Block::Gap(extra));
                     }
                 }
-                "\\input" => self.input.input_file(t.at, false)?,
+                "\\input" => self.input.input_file(t.at, false, &self.downloads.styles)?,
                 r"\include" => {
                     flow.block(Block::PageBreak { recto: false });
-                    self.input.input_file(t.at, true)?;
+                    self.input.input_file(t.at, true, &self.downloads.styles)?;
                 }
                 "~" => flow.text.push(Glyph::new('\u{a0}', style)),
                 "\\hfill" => flow.text.push(Glyph::new('\t', style)),
@@ -1756,7 +1756,8 @@ pub fn parse(
         environments: Vec::new(),
     };
     p.article.page_refs.previous = previous;
-    p.article.preamble(p.input, &mut p.macros)?;
+    p.article
+        .preamble(p.input, &mut p.macros, &mut p.downloads.styles)?;
     let style = Style {
         latin_modern: p.article.latin_modern,
         face: Face::Roman,

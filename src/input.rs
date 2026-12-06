@@ -40,7 +40,14 @@ struct ActiveFile {
     chapter_include: bool,
 }
 
+struct RemoteSource {
+    bundle: &'static str,
+    member: String,
+    requested_at: usize,
+}
+
 struct Source {
+    remote: Option<RemoteSource>,
     generated: bool,
     path: PathBuf,
     start: usize,
@@ -105,6 +112,7 @@ impl Input {
             text,
             sources: vec![Source {
                 generated: false,
+                remote: None,
                 path: path.to_owned(),
                 start: 0,
             }],
@@ -139,7 +147,7 @@ impl Input {
     pub fn source_files(&self) -> impl Iterator<Item = &Path> {
         self.sources
             .iter()
-            .filter(|source| !source.generated)
+            .filter(|source| !source.generated && source.remote.is_none())
             .map(|source| source.path.as_path())
             .chain(self.auxiliary.iter().map(PathBuf::as_path))
     }
@@ -149,6 +157,15 @@ impl Input {
         let prefix = &self.text[file.start..error.offset];
         let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
         let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+        if let Some(remote) = &file.remote {
+            return self.diagnostic(Error::new(
+                remote.requested_at,
+                format!(
+                    "TeX Live {}/{}:{line}:{column}: {}",
+                    remote.bundle, remote.member, error.message
+                ),
+            ));
+        }
         crate::diagnostic::Diagnostic {
             path: file.path.clone(),
             location: Some((line, column)),
@@ -259,7 +276,12 @@ impl Input {
         Ok(resolved)
     }
 
-    pub fn input_file(&mut self, at: usize, chapter_include: bool) -> Result<()> {
+    pub fn input_file(
+        &mut self,
+        at: usize,
+        chapter_include: bool,
+        styles: &crate::package_styles::Styles,
+    ) -> Result<()> {
         if chapter_include && self.active.iter().any(|f| f.chapter_include) {
             return Err(Error::new(
                 at,
@@ -267,6 +289,26 @@ impl Input {
             ));
         }
         let name = self.argument()?;
+        let origin = &self.sources[self.sources.partition_point(|f| f.start <= at) - 1];
+        if let Some(remote) = &origin.remote {
+            let name = name.trim();
+            if chapter_include || !name.split('/').all(crate::package_styles::valid_component) {
+                return Err(Error::new(
+                    at,
+                    "expected a relative file in the downloaded package",
+                ));
+            }
+            let (dir, _) = remote.member.rsplit_once('/').unwrap();
+            let mut member = format!("{dir}/{name}");
+            if !name.rsplit('/').next().unwrap().contains('.') {
+                member.push_str(".tex");
+            }
+            let bundle = remote.bundle;
+            let bytes = styles
+                .file(bundle, &member)
+                .map_err(|e| Error::new(at, e))?;
+            return self.remote_source(bundle, &member, bytes, at, false);
+        }
         let mut path = PathBuf::from(name.trim());
         if path.as_os_str().is_empty() || path.is_absolute() || name.contains('\\') {
             return Err(Error::new(at, "expected a literal relative input path"));
@@ -367,13 +409,7 @@ impl Input {
     }
 
     fn local_definition(&mut self, name: &str, ext: &str, end: usize, at: usize) -> Result<bool> {
-        if !name.split('/').all(|part| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
-                && !matches!(part, "." | "..")
-        }) {
+        if !name.split('/').all(crate::package_styles::valid_component) {
             return Err(Error::new(
                 at,
                 "expected a project-relative package or class name",
@@ -410,6 +446,7 @@ impl Input {
         let file = &self.sources[self.sources.partition_point(|f| f.start <= at) - 1];
         self.sources.push(Source {
             generated: true,
+            remote: None,
             path: PathBuf::from(format!("{} (package option)", file.path.display())),
             start,
         });
@@ -472,6 +509,7 @@ impl Input {
         let start = self.text.len();
         self.sources.push(Source {
             generated: true,
+            remote: None,
             path: PathBuf::from(format!("{} (generated bibliography)", path.display())),
             start,
         });
@@ -498,6 +536,58 @@ impl Input {
             .take(self.input_budget as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(read_error)?;
+        self.append_source(resolved, bytes, at, None)
+    }
+
+    pub fn remote_source(
+        &mut self,
+        bundle: &'static str,
+        member: &str,
+        bytes: &[u8],
+        at: usize,
+        package: bool,
+    ) -> Result<()> {
+        let path = PathBuf::from(format!("TeX Live/{bundle}/{member}"));
+        if self.active.len() >= 64 || self.sources.len() >= 4096 {
+            return Err(Error::new(at, "input file limit exceeded"));
+        }
+        if self.active.iter().any(|file| file.path == path) {
+            return Err(Error::new(at, format!("input cycle involving {member}")));
+        }
+        let origin = &self.sources[self.sources.partition_point(|f| f.start <= at) - 1];
+        let requested_at = origin
+            .remote
+            .as_ref()
+            .map_or(at, |remote| remote.requested_at);
+        let remote = RemoteSource {
+            bundle,
+            member: member.to_owned(),
+            requested_at,
+        };
+        let start = self.append_source(&path, bytes.to_vec(), at, Some(remote))?;
+        if package {
+            self.stack.push(Token {
+                at,
+                length: PACKAGE_END,
+            });
+        }
+        self.active.push(ActiveFile {
+            parent_tokens: self.stack.len(),
+            path,
+            chapter_include: false,
+        });
+        self.stack
+            .extend(Self::lex(&self.text[start..], start, true));
+        Ok(())
+    }
+
+    fn append_source(
+        &mut self,
+        path: &Path,
+        bytes: Vec<u8>,
+        at: usize,
+        remote: Option<RemoteSource>,
+    ) -> Result<usize> {
         self.input_budget = self
             .input_budget
             .checked_sub(bytes.len())
@@ -514,7 +604,8 @@ impl Input {
         let start = self.text.len();
         self.sources.push(Source {
             generated: false,
-            path: resolved.to_owned(),
+            remote,
+            path: path.to_owned(),
             start,
         });
         self.text.push_str(&body);

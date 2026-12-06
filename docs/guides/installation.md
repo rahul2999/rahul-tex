@@ -1,6 +1,6 @@
 # Install Rahul TeX
 
-Install the standalone command-line compiler from source on macOS, Linux or Windows. You need Git, rustup and a platform linker for the initial build. On Linux, install pkg-config and the OpenSSL development headers before building (on Debian or Ubuntu, the packages are `pkg-config` and `libssl-dev`). The CLI uses the platform TLS libraries to download optional icon resources on first use. With no network connection, the compiler substitutes a question mark for each affected icon and can still produce the PDF. [Package icon settings](../compatibility.md#package-icons)
+Install the standalone command-line compiler from source on macOS, Linux or Windows. You need Git, rustup and a platform linker for the initial build. On Linux, install pkg-config and the OpenSSL development headers before building (on Debian or Ubuntu, the packages are `pkg-config` and `libssl-dev`). The CLI uses the platform TLS libraries to fetch package styles and optional icon resources on demand. Documents using only local or built-in styles can build offline. An unavailable icon gets a question-mark placeholder. [Downloaded packages](../compatibility.md#downloaded-packages)
 { .intro }
 
 ## Get the source

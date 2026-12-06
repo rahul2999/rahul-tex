@@ -12,7 +12,7 @@ Additional synthetic cases exercise report lists and footnotes, two-column confe
 
 Tests cover local class inheritance, scoped and delimited macro parameters, conditional branches, custom environments, piecewise equations, page references and float pages. Original TrueType and CFF fixtures verify contextual glyph selection, ligature widths, embedded subsets and Unicode text mappings. The scale benchmark checks the ordered content, margins and paper size on every requested page.
 
-The icon tests inject package responses in memory. They check glyph metrics against the original miniature font, disconnected builds, per-face failures, links, contents entries and recovery on the next build. Once Cargo has fetched the locked dependencies, the tests run without network access.
+The style download tests exercise catalogue lookup, archive integrity and size limits, option forwarding, nested dependencies, relative inputs, diagnostics and PDF preservation. A synthetic archive keeps these tests independent of the mirrors. The icon tests inject package responses in memory. They check glyph metrics against the original miniature font, disconnected builds, per-face failures, links, contents entries and recovery on the next build. Once Cargo has fetched the locked dependencies, the tests run without network access.
 
 ## PDF layout tests
 

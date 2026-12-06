@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added on-demand downloads for package styles from the frozen TeX Live 2025 final catalogue. Build and check prefer project-local and built-in packages and verify downloaded archives before reading their sources.
+
 - Source builds, CI and release jobs now download the Rust dependencies pinned in `Cargo.lock` from crates.io. This removes the dependency source tree from the checkout.
 
 - Removed the bundled CV icon artwork. The compiler resolves Font Awesome 5 commands from the declared package and downloads the required resources once per compilation. When a resource is unreachable, it emits a warning and renders a question mark in place of each affected icon.

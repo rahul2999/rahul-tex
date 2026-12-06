@@ -22,6 +22,38 @@ impl Packages {
     }
 }
 
+pub(super) fn require_format(input: &mut Input, at: usize) -> Result<()> {
+    if input.argument()? != "LaTeX2e" {
+        return Err(Error::new(at, "unsupported LaTeX format requirement"));
+    }
+    let date = input.options()?.replace('/', "-");
+    if date.is_empty() {
+        return Ok(());
+    }
+    let valid = date.len() == 10
+        && date.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 4 | 7) {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
+    if !valid || !("01"..="12").contains(&&date[5..7]) || !("01"..="31").contains(&&date[8..]) {
+        return Err(Error::new(
+            at,
+            "expected a LaTeX format date in YYYY-MM-DD or YYYY/MM/DD form",
+        ));
+    }
+    // The format date recorded in latex.ltx in the package catalogue's snapshot.
+    if date.as_str() > "2025-11-01" {
+        return Err(Error::new(
+            at,
+            format!("requested LaTeX format {date} is newer than the 2025-11-01 package baseline"),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn option_list(value: &str, at: usize) -> Result<Vec<String>> {
     let mut result = Vec::new();
     let mut depth = 0usize;

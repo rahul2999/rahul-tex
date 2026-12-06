@@ -439,7 +439,12 @@ impl Article {
         };
         sizes[index] * 72. / 72.27
     }
-    pub fn preamble(&mut self, i: &mut Input, macros: &mut HashMap<String, Macro>) -> Result<()> {
+    pub fn preamble(
+        &mut self,
+        i: &mut Input,
+        macros: &mut HashMap<String, Macro>,
+        styles: &mut crate::package_styles::Styles,
+    ) -> Result<()> {
         let mut packages = Packages::default();
         i.spaces();
         while i.peek() == r"\PassOptionsToPackage" {
@@ -587,7 +592,7 @@ impl Article {
         if self.class.chapters() {
             self.list_indent = 2.5 * self.font_size(r"\normalsize");
         }
-        self.preamble_commands(i, macros, &mut packages, None)?;
+        self.preamble_commands(i, macros, &mut packages, None, styles)?;
         if i.needs_latin1 && !i.latin1 {
             return Err(i.error(
                 "source is not valid UTF-8; Latin-1 input requires the latin1 inputenc option",
@@ -603,6 +608,7 @@ impl Article {
         macros: &mut HashMap<String, Macro>,
         packages: &mut Packages,
         mut local: Option<&mut Options>,
+        styles: &mut crate::package_styles::Styles,
     ) -> Result<()> {
         loop {
             i.spaces();
@@ -621,7 +627,7 @@ impl Article {
                     i.options()?;
                     self.fields.insert(cmd.into(), i.group()?);
                 }
-                "\\input" => i.input_file(t.at, false)?,
+                "\\input" => i.input_file(t.at, false, styles)?,
                 "\\begin" if local.is_none() && i.argument()? == "document" => break,
                 "\0endpackage" if local.is_some() => break,
                 "\\relax" => (),
@@ -676,11 +682,7 @@ impl Article {
                         .process(i, supplied_order, t.at)?;
                 }
                 "\\PassOptionsToPackage" => packages.pass(i, t.at)?,
-                "\\NeedsTeXFormat" => {
-                    if i.argument()? != "LaTeX2e" || !i.options()?.is_empty() {
-                        return Err(Error::new(t.at, "unsupported LaTeX format requirement"));
-                    }
-                }
+                "\\NeedsTeXFormat" => packages::require_format(i, t.at)?,
                 "\\bibliographystyle" => {
                     self.bib_order = crate::bibliography::Order::parse(i, t.at)?
                 }
@@ -718,68 +720,24 @@ impl Article {
                             continue;
                         }
                         packages.loaded.insert(name.to_owned(), requested.clone());
-                        if i.local_package(name, t.at)? {
-                            let mut options = Options {
-                                requested,
-                                ..Default::default()
-                            };
-                            self.preamble_commands(i, macros, packages, Some(&mut options))?;
-                            if !options.requested.is_empty() && !options.processed {
-                                return Err(Error::new(
-                                    t.at,
-                                    format!("package {name} did not process its options"),
-                                ));
+                        if !i.local_package(name, t.at)? {
+                            if self.builtin_package(i, t.at, name, &requested)? {
+                                continue;
                             }
-                            continue;
+                            let (bundle, member, bytes) =
+                                styles.load(name).map_err(|e| Error::new(t.at, e))?;
+                            i.remote_source(bundle, member, bytes, t.at, true)?;
                         }
-                        let opts = requested.join(",");
-                        match name {
-                            "graphicx" if opts.is_empty() => self.graphics = true,
-                            "booktabs" if opts.is_empty() => self.booktabs = true,
-                            "amsmath" if opts.is_empty() => self.amsmath = true,
-                            "geometry" => {
-                                self.geometry_loaded = true;
-                                self.page.configure(&opts, self.size, true, t.at)?;
-                            }
-                            "color" | "xcolor" if opts.is_empty() => self.xcolor = true,
-                            "hyperref" => {
-                                self.hyperref = true;
-                                self.url = true;
-                                self.hyper_options(&opts, t.at)?;
-                            }
-                            "longtable" if opts.is_empty() => self.longtable = true,
-                            "minted" if opts.is_empty() => self.minted = true,
-                            "dirtree" if opts.is_empty() => self.dirtree = true,
-                            "adjustbox" if opts.is_empty() || opts == "export" => self.adjustbox = true,
-                            "tabularx" if opts.is_empty() => self.tabularx = true,
-                            "multirow" if opts.is_empty() => self.multirow = true,
-                            "xurl" if opts.is_empty() => self.url = true,
-                            "biblatex" if requested.iter().all(|k| matches!(k.as_str(), "style=apa" | "backend=biber")) => {
-                                self.biblatex = true;
-                            }
-                            "caption" if requested.iter().all(|k| matches!(k.as_str(), "font=small" | "labelfont=bf")) => {
-                                self.small_captions = requested.iter().any(|k| k == "font=small");
-                                self.bold_caption_label = requested.iter().any(|k| k == "labelfont=bf");
-                            }
-                            "tikz" if opts.is_empty() => self.tikz = true,
-                            "efbox" if opts.is_empty() => self.efbox = true,
-                            "natbib" if opts.is_empty() => self.natbib = true,
-                            "parskip" if opts.is_empty() || opts == "parfill" => {
-                                self.parskip = true;
-                                let gap = self.paragraph_gap();
-                                self.list_gap = gap;
-                                self.item_gap = gap;
-                                self.parsep = gap;
-                            }
-                            "url" if opts.is_empty() || opts == "hyphens" => self.url = true,
-                            "inputenc" if opts == "latin1" => i.latin1 = true,
-                            "inputenc" if opts == "utf8" || opts.is_empty() => (),
-                            "fontspec" if opts.is_empty() => self.fontspec = true,
-                            "lmodern" if opts.is_empty() => self.latin_modern = true,
-                            "fontawesome5" if opts.is_empty() || opts == "free" => self.icons = Some(Default::default()),
-                            "array" | "float" | "multicol" | "cite" | "textcomp" | "amsfonts"
-                            | "amssymb" | "algorithmic" | "setspace" | "pdfpages" | "enumitem" if opts.is_empty() => (),
-                            _ => return Err(Error::new(t.at, format!("unsupported package or options: {name} [{opts}]; place a compatible {name}.sty in the project"))),
+                        let mut options = Options {
+                            requested,
+                            ..Default::default()
+                        };
+                        self.preamble_commands(i, macros, packages, Some(&mut options), styles)?;
+                        if !options.requested.is_empty() && !options.processed {
+                            return Err(Error::new(
+                                t.at,
+                                format!("package {name} did not process its options"),
+                            ));
                         }
                     }
                 }
@@ -907,6 +865,109 @@ impl Article {
             }
         }
         Ok(())
+    }
+
+    fn builtin_package(
+        &mut self,
+        i: &mut Input,
+        at: usize,
+        name: &str,
+        requested: &[String],
+    ) -> Result<bool> {
+        let opts = requested.join(",");
+        let require = |valid: bool| {
+            if valid {
+                Ok(())
+            } else {
+                Err(Error::new(
+                    at,
+                    format!("unsupported package options: {name} [{opts}]"),
+                ))
+            }
+        };
+        let flag = match name {
+            "graphicx" => Some(&mut self.graphics),
+            "booktabs" => Some(&mut self.booktabs),
+            "amsmath" => Some(&mut self.amsmath),
+            "color" | "xcolor" => Some(&mut self.xcolor),
+            "longtable" => Some(&mut self.longtable),
+            "minted" => Some(&mut self.minted),
+            "dirtree" => Some(&mut self.dirtree),
+            "tabularx" => Some(&mut self.tabularx),
+            "multirow" => Some(&mut self.multirow),
+            "xurl" => Some(&mut self.url),
+            "tikz" => Some(&mut self.tikz),
+            "efbox" => Some(&mut self.efbox),
+            "natbib" => Some(&mut self.natbib),
+            "fontspec" => Some(&mut self.fontspec),
+            "lmodern" => Some(&mut self.latin_modern),
+            _ => None,
+        };
+        if let Some(flag) = flag {
+            require(opts.is_empty())?;
+            *flag = true;
+            return Ok(true);
+        }
+        match name {
+            "geometry" => {
+                self.geometry_loaded = true;
+                self.page.configure(&opts, self.size, true, at)?;
+            }
+            "hyperref" => {
+                self.hyperref = true;
+                self.url = true;
+                self.hyper_options(&opts, at)?;
+            }
+            "adjustbox" => {
+                require(opts.is_empty() || opts == "export")?;
+                self.adjustbox = true;
+            }
+            "biblatex" => {
+                require(
+                    requested
+                        .iter()
+                        .all(|k| matches!(k.as_str(), "style=apa" | "backend=biber")),
+                )?;
+                self.biblatex = true;
+            }
+            "caption" => {
+                require(
+                    requested
+                        .iter()
+                        .all(|k| matches!(k.as_str(), "font=small" | "labelfont=bf")),
+                )?;
+                self.small_captions = requested.iter().any(|k| k == "font=small");
+                self.bold_caption_label = requested.iter().any(|k| k == "labelfont=bf");
+            }
+            "parskip" => {
+                require(opts.is_empty() || opts == "parfill")?;
+                self.parskip = true;
+                let gap = self.paragraph_gap();
+                self.list_gap = gap;
+                self.item_gap = gap;
+                self.parsep = gap;
+            }
+            "url" => {
+                require(opts.is_empty() || opts == "hyphens")?;
+                self.url = true;
+            }
+            "inputenc" => {
+                require(matches!(opts.as_str(), "" | "utf8" | "latin1"))?;
+                if opts == "latin1" {
+                    i.latin1 = true;
+                }
+            }
+            "fontawesome5" => {
+                require(opts.is_empty() || opts == "free")?;
+                self.icons = Some(Default::default());
+            }
+            "array" | "float" | "multicol" | "cite" | "textcomp" | "amsfonts" | "amssymb"
+            | "algorithmic" | "setspace" | "pdfpages" | "enumitem" => {
+                require(opts.is_empty())?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 
     pub fn define_color(&mut self, alias: bool, input: &mut Input, at: usize) -> Result<()> {

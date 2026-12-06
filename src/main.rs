@@ -12,6 +12,7 @@ mod package_downloads;
 #[cfg(test)]
 #[path = "../tests/support/package_icons.rs"]
 mod package_icon_tests;
+mod package_styles;
 mod parser;
 mod pdf;
 mod structure;

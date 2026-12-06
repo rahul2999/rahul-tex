@@ -27,9 +27,18 @@ pub enum FetchError {
     Invalid(String),
 }
 
+pub fn matches_checksum(digest: &[u8], checksum: &str) -> bool {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    digest.len() * 2 == checksum.len()
+        && digest
+            .iter()
+            .zip(checksum.as_bytes().as_chunks::<2>().0)
+            .all(|(&byte, pair)| *pair == [HEX[(byte >> 4) as usize], HEX[(byte & 15) as usize]])
+}
+
 impl Resource {
     fn verify(&self, bytes: &[u8]) -> bool {
-        bytes.len() == self.size && format!("{:x}", Sha256::digest(bytes)) == self.sha256
+        bytes.len() == self.size && matches_checksum(&Sha256::digest(bytes), self.sha256)
     }
 
     fn download(&self, package: &Package) -> Result<Vec<u8>, FetchError> {
@@ -76,6 +85,7 @@ impl Resource {
 type Fetch = fn(&Resource, &Package) -> Result<Vec<u8>, FetchError>;
 
 pub struct Downloads {
+    pub styles: crate::package_styles::Styles,
     resources: HashMap<(&'static str, &'static str, &'static str), Option<Vec<u8>>>,
     fetch: Fetch,
     pub warning: Option<String>,
@@ -84,6 +94,7 @@ pub struct Downloads {
 impl Default for Downloads {
     fn default() -> Self {
         Self {
+            styles: Default::default(),
             resources: HashMap::new(),
             fetch: Resource::download,
             warning: None,
