@@ -1,6 +1,6 @@
 # Compiler design and roadmap
 
-Rahul TeX builds saved LaTeX sources directly from a directory or Git checkout. The CLI owns parsing, macro handling, layout, pagination and PDF output. Vendored libraries handle individual tasks such as decoding images and reading embedded PDF pages. Compilation runs locally with bundled resources. OpenType text uses Rustybuzz for glyph shaping and embeds a subset of the chosen face in the PDF. System font discovery runs only when a document explicitly selects a system family. Page references use the final layout of their label targets and repeat layout when displayed page numbers change.
+Rahul TeX builds saved LaTeX sources directly from a directory or Git checkout. The CLI owns parsing, macro handling, layout, pagination and PDF output. Rust libraries handle individual tasks such as decoding images and reading embedded PDF pages. Compilation runs locally. A compilation fetches optional icon resources on first use, verifies their checksums and reuses them in memory across layout passes. An unavailable resource produces a question-mark placeholder. OpenType text uses Rustybuzz for glyph shaping and embeds a subset of the chosen face in the PDF. System font discovery runs only when a document explicitly selects a system family. Page references use the final layout of their label targets and repeat layout when displayed page numbers change.
 
 ## Current implementation
 

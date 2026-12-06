@@ -44,7 +44,7 @@ These volumes measure text-heavy sheets with controlled pagination. Page members
 Repeat the scale run from a clean checkout with the release binary and reference tools on PATH.
 
 ~~~sh
-cargo build --release --locked --offline
+cargo build --release --locked
 python3 benchmarks/run.py --suite scale --runs 7 --warmups 1 --compiler-commit "$(git rev-parse HEAD)" --json scale-results.json
 ~~~
 
@@ -75,7 +75,7 @@ done
 Build the pinned CLI from a clean checkout and run all engines. The commit argument identifies the code used to build the binary. The report also hashes the actual executable and benchmark runner.
 
 ```sh
-cargo build --release --locked --offline
+cargo build --release --locked
 python3 benchmarks/run.py --runs 20 --warmups 3 --compiler-commit "$(git rev-parse HEAD)" --json results.json
 ```
 

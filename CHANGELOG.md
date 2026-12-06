@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Source builds, CI and release jobs now download the Rust dependencies pinned in `Cargo.lock` from crates.io. This removes the dependency source tree from the checkout.
+
+- Removed the bundled CV icon artwork. The compiler resolves Font Awesome 5 commands from the declared package and downloads the required resources once per compilation. When a resource is unreachable, it emits a warning and renders a question mark in place of each affected icon.
+
 - Added local class inheritance and option forwarding, parameterized definitions, integer conditionals and custom environments. Added page references, dedicated float pages, piecewise equations and PDF document properties.
 - Added selectable static OpenType text fonts, contextual shaping and searchable embedded subsets. Bundled Latin Modern text renders common ligatures.
 - Added checked 50-, 100-, 500- and 1,000-page PDF benchmarks with per-page text and geometry validation.
@@ -49,11 +53,11 @@
 - Added multi-file compilation, numbered headings and lists, references, basic chapter and letter layouts, presentation frames, tables, inline bibliographies and PNG graphics. Project-local style files can define reusable macros. Added ten document fixtures shared with the compiler comparison suite.
 - Reduced PDF overhead by emitting only the standard fonts and character maps used in the document.
 
-- Pinned the Rust toolchain to 1.100.1, raised the minimum supported Rust version to match, and updated the vendored PDF compression library to `miniz_oxide` 0.9.1.
+- Pinned the Rust toolchain to 1.100.1, raised the minimum supported Rust version to match, and updated the PDF compression library to `miniz_oxide` 0.9.1.
 
 - Added reproducible CLI benchmarks for build time and PDF size on public synthetic articles.
 
-- Reduced PDF size by embedding used Latin Modern glyphs and compressing PDF streams. The CLI and clean source builds continue to work offline.
+- Reduced PDF size by embedding used Latin Modern glyphs and compressing PDF streams.
 
 - Improved justified paragraph wrapping with paragraph-wide break selection and offline US English hyphenation.
 

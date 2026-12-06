@@ -2603,3 +2603,38 @@ fn page_references_follow_automatic_breaks_and_fail_cleanly_for_missing_labels()
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("unresolved page reference last"));
     assert_eq!(bytes, fs::read(project.0.join("pages.pdf")).unwrap());
 }
+
+#[test]
+fn icon_package_declarations_and_project_styles_work_without_downloads() {
+    let p = Project::new();
+    let doc =
+        r"\documentclass{article}\usepackage{fontawesome5}\begin{document}Plain\end{document}";
+    assert!(p.build("note.tex", doc).status.success());
+    let old = fs::read(p.0.join("note.pdf")).unwrap();
+    for (bad, message) in [
+        (
+            doc.replace(r"\usepackage{fontawesome5}", "")
+                .replace("Plain", r"\faPhone"),
+            "unsupported command",
+        ),
+        (
+            doc.replace("Plain", r"\faIcon[invalid]{field}"),
+            "unsupported fontawesome5 style",
+        ),
+    ] {
+        let result = p.build("note.tex", &bad);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(message));
+        assert_eq!(old, fs::read(p.0.join("note.pdf")).unwrap());
+    }
+    fs::write(
+        p.0.join("fontawesome5.sty"),
+        r"\ProvidesPackage{fontawesome5}\newcommand{\faField}{Local label}",
+    )
+    .unwrap();
+    assert!(p
+        .build("note.tex", &doc.replace("Plain", r"\faField"))
+        .status
+        .success());
+    assert!(p.pdf("note.pdf").contains("Local label"));
+}

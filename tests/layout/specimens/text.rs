@@ -37,10 +37,6 @@ element_cases! {
     [hrule] => r"L\par\hrule height 2pt R";
     [centerline] => r"\centerline{Middle}Left";
     [protect] => r"Left\protect\textbf{Mark}Right";
-    [fa_envelope] => r"L\faEnvelope{}R";
-    [fa_globe] => r"L\faGlobe{}R";
-    [fa_linkedin_in] => r"L\faLinkedinIn{}R";
-    [fa_phone] => r"L\faPhone{}R";
     [definecolor] => r"\definecolor{ink}{RGB}{34,68,102}{\color{ink}M}";
     [colorlet] => r"\colorlet{ink}{blue!50!black}{\color{ink}M}";
     [textcolor] => r"L\textcolor{blue}{M}R";

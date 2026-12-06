@@ -39,7 +39,7 @@ git push origin "refs/tags/$release_tag"
 | `rahul-tex-<plugin-version>.vsix` | Packaged once and installed for the desktop tests on all four runners |
 | `SHA256SUMS` | SHA-256 digests of the five downloads |
 
-Each CLI archive contains the executable, the project license and third-party notices. The native jobs use the pinned Rust toolchain and vendored crates with `--locked --offline`. They run the Rust tests, unpack the archive, verify the executable version, and build both example formats with an empty PATH. The PDFs must be byte-identical. The jobs also install the shared VSIX into an isolated profile and exercise builds, preview and error recovery with the unpacked CLI.
+Each CLI archive contains the executable, the project license and third-party notices. The native jobs use the pinned Rust toolchain. Cargo downloads the versions recorded in the tagged commit’s `Cargo.lock` from crates.io. Both test and release builds use `--locked`. They run the Rust tests, unpack the archive, verify the executable version, and build both example formats with an empty PATH. The PDFs must be byte-identical. The jobs also install the shared VSIX into an isolated profile and exercise builds, preview and error recovery with the unpacked CLI.
 
 Release-only npm tools are pinned in `tools/release/package-lock.json`. The build jobs have read-only repository access. The draft job receives write access after all four native jobs and asset verification pass. It rechecks the tag, attaches the downloads and checksum file, and compares GitHub’s uploaded asset digests with the local files. The dated changelog section supplies the draft notes.
 

@@ -82,9 +82,6 @@ pub struct Glyph {
     pub after_line: Option<std::rc::Rc<Vec<VerticalSpace>>>,
     formula: Option<std::rc::Rc<math::MathBox>>,
 }
-pub fn icon(c: char) -> bool {
-    crate::icons::lookup(c).is_some()
-}
 impl Glyph {
     pub fn new(c: char, mut style: Style) -> Self {
         if crate::fonts::extended(c).is_some() {
@@ -186,7 +183,6 @@ impl Glyph {
         }
         let (above, below) = match (self.c, crate::fonts::latin_modern(self.style)) {
             ('\t' | ' ' | '\u{a0}', _) => (0, 0),
-            (c, _) if icon(c) => (750, 100),
             ('≥', _) => (650, 0),
             (c, Some(font)) => {
                 let i = crate::fonts::Font::index(c);
@@ -210,9 +206,6 @@ impl Glyph {
     fn advance(&self) -> f64 {
         if let Some(b) = &self.formula {
             return b.width;
-        }
-        if let Some(icon) = crate::icons::lookup(self.c) {
-            return icon.width * self.style.size / 512.;
         }
         let units = match (self.c, crate::fonts::latin_modern(self.style)) {
             ('\t', _) => 0,
@@ -511,13 +504,9 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
         }
         let mut text = String::from(g.c);
         let mut advance = g.width();
-        if !icon(g.c) && g.space_factor == 1000 {
+        if g.space_factor == 1000 {
             while let Some(next) = glyphs.next_if(|n| {
-                n.formula.is_none()
-                    && n.style == g.style
-                    && n.space_factor == 1000
-                    && n.c != '\t'
-                    && !icon(n.c)
+                n.formula.is_none() && n.style == g.style && n.space_factor == 1000 && n.c != '\t'
             }) {
                 text.push(next.c);
                 advance += next.width();

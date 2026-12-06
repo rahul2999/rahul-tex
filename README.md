@@ -1,24 +1,24 @@
 # Rahul TeX
 
-Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone Rust CLI from a terminal, or use it in VS Code for linting and side-by-side preview. Both `.tex` and `.rv` contain ordinary LaTeX and use the same compiler. The executable includes its fonts and graphics readers and builds supported documents offline.
+Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone Rust CLI from a terminal, or use it in VS Code for linting and side-by-side preview. Both `.tex` and `.rv` contain ordinary LaTeX and use the same compiler. The executable includes its standard fonts and graphics readers. Each build that uses package icons downloads the required resources into memory. If they are unreachable, the PDF shows a question mark in place of each affected icon.
 
 Read the [documentation](https://rahul2999.github.io/rahul-tex/) or follow the [installation guide in this checkout](docs/guides/installation.md).
 
 ## Build and run
 
-Rahul TeX is in development. Build the CLI from source using Git and rustup. Run these commands in a terminal.
+Rahul TeX is in development. Build the CLI from source using Git and rustup. Linux builds also require pkg-config and OpenSSL development headers. Run these commands in a terminal.
 
 ```sh
 git clone https://github.com/rahul2999/rahul-tex.git
 cd rahul-tex
 rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-cargo install --path . --locked --offline
+cargo install --path . --locked
 rahul-tex build examples/hello.tex
 ```
 
 The last command prints `examples/hello.pdf`. Open it in any PDF viewer. Building [hello.rv](examples/hello.rv) produces the same PDF. Cargo installs the executable in its bin directory. With rustup’s defaults this is `~/.cargo/bin` on macOS and Linux or `%USERPROFILE%\.cargo\bin` on Windows. Add that directory to PATH if the shell cannot find `rahul-tex`.
 
-To run from a checkout, use `cargo build --release --locked --offline`. The executable is `target/release/rahul-tex` on macOS and Linux or `target\release\rahul-tex.exe` on Windows. The repository vendors the Rust dependencies. Installing the pinned toolchain is a one-time prerequisite for offline builds.
+To run from a checkout, use `cargo build --release --locked`. The executable is `target/release/rahul-tex` on macOS and Linux or `target\release\rahul-tex.exe` on Windows. On the first build, Cargo downloads the dependencies pinned in `Cargo.lock` from crates.io and caches them for later builds.
 
 ## Build or check a project
 
@@ -62,4 +62,4 @@ Starting with the first published release, upgrades must preserve supported docu
 - [Design and roadmap](docs/design.md), [release procedure](docs/releases.md) and [changelog](CHANGELOG.md) describe project direction and distribution.
 - [Security policy](SECURITY.md) explains how to report a vulnerability privately.
 
-Rahul TeX code is available under the [MIT License](LICENSE). Run `rahul-tex --licenses` for bundled font, icon, hyphenation and library notices.
+Rahul TeX code is available under the [MIT License](LICENSE). Run `rahul-tex --licenses` for bundled font, hyphenation and library notices.
