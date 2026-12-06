@@ -1837,7 +1837,7 @@ Trail marker\footnote{Measured at dawn.} See Figure \ref{fig:north}.
             "Contents",
             "List of Figures",
             "Profile",
-            "Elevation profile",
+            r"Elevation pro\227le", // fi ligature in the embedded face
             "Measured at dawn.",
             "/Title <FEFF0054007200610069006C0068006500610064>",
             "/Outlines",
@@ -2456,4 +2456,150 @@ fn short_longtable_captions_center_on_the_table() {
     let (left, row) = text_origin(&pdf, "Reeds");
     let (caption, baseline) = text_origin(&pdf, "Table 1: Wetlands");
     assert!(caption > left + 40. && baseline < row);
+}
+
+#[test]
+fn opentype_fonts_shape_and_embed_selectable_clusters_in_both_containers() {
+    for (ext, data, subtype) in [
+        (
+            "ttf",
+            include_bytes!("fixtures/fonts/probe.ttf").as_slice(),
+            "/CIDFontType2",
+        ),
+        (
+            "otf",
+            include_bytes!("fixtures/fonts/probe.otf").as_slice(),
+            "/CIDFontType0",
+        ),
+    ] {
+        let project = Project::new();
+        fs::write(project.0.join(format!("probe.{ext}")), data).unwrap();
+        let source = format!(
+            r"\documentclass{{article}}\usepackage{{fontspec}}\setmainfont{{probe.{ext}}}\begin{{document}}fi ببب\end{{document}}"
+        );
+        let mut last = None;
+        for source_ext in ["tex", "rv"] {
+            let output = project.build(&format!("main.{source_ext}"), &source);
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let bytes = fs::read(project.0.join("main.pdf")).unwrap();
+            let pdf = inspect_pdf(&bytes);
+            assert!(
+                pdf.contains(subtype) && pdf.contains("/Identity-H") && pdf.contains("/ToUnicode")
+            );
+            assert!(
+                pdf.contains("<0001> <00660069>"),
+                "fi should be a single selectable ligature"
+            );
+            assert_eq!(pdf.matches("> <0628>").count(), 3);
+            // Each Arabic letter takes a different contextual form. Visual order
+            // is final, medial, initial. The fixture advances are 525, 500, 475.
+            assert!(pdf.contains("/W [0 [300 425 525 500 475]]"), "{pdf}");
+            assert_eq!(pdf.matches("> Tj").count(), 4);
+            if let Some(last) = last {
+                assert_eq!(last, bytes);
+            }
+            last = Some(bytes);
+        }
+        let invalid = project.build("main.rv", &source.replace("fi ببب", "Ω"));
+        assert!(!invalid.status.success());
+        assert!(String::from_utf8_lossy(&invalid.stderr).contains("lacks a glyph"));
+        assert_eq!(last.unwrap(), fs::read(project.0.join("main.pdf")).unwrap());
+        let output = Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+            .args(["check", "--json"])
+            .arg(project.0.join("main.tex"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("probe.{ext}")));
+    }
+}
+
+#[test]
+fn macro_arguments_conditionals_and_class_cycles_report_source_errors() {
+    let project = Project::new();
+    let doc = r"\documentclass{article}\def\pair(#1,#2){#2/#1}\def\n{4}
+\newenvironment{entry}[1][normal]{#1: }{.}
+\begin{document}\begin{entry}\ifnum\n>3 \pair({a,b},c)\else\undefined\fi\end{entry}
+\begin{entry}[alt]\ifnum 2<1 Bad\else\ifnum 2=2 Good\else Bad\fi\fi\end{entry}\end{document}";
+    for ext in ["tex", "rv"] {
+        let r = project.build(&format!("main.{ext}"), doc);
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        let pdf = project.pdf("main.pdf");
+        assert!(
+            pdf.contains("normal: c/a,b.") && pdf.contains("alt: Good."),
+            "{pdf}"
+        );
+    }
+    let previous = fs::read(project.0.join("main.pdf")).unwrap();
+    for (source, message) in [
+        (doc.replace(r"\pair({a,b},c)", r"\pair(a)"), "delimiter"),
+        (doc.replace(r"\def\n{4}", r"\def\n{abc}"), "integer"),
+        (doc.replace(r"\def\n{4}", r"\def\n#2{abc}"), "consecutive"),
+        (doc.replace(r"\end{entry}", r"\end{bad}"), "unexpected end"),
+    ] {
+        let output = project.build("main.tex", &source);
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(fs::read(project.0.join("main.pdf")).unwrap(), previous);
+    }
+    fs::write(
+        project.0.join("loop.cls"),
+        r"\ProvidesClass{loop}\LoadClass{loop}",
+    )
+    .unwrap();
+    let output = project.build("main.rv", &doc.replace("{article}", "{loop}"));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("input cycle"));
+}
+
+#[test]
+fn pdf_information_strings_are_escaped_and_the_compiler_owns_provenance() {
+    let project = Project::new();
+    let doc = r"\documentclass{article}\pdfinfo{/Subject (A \(test\)) /Keywords (x,y)}\begin{document}Body\end{document}";
+    assert!(project.build("main.rv", doc).status.success());
+    assert!(project
+        .pdf("main.pdf")
+        .contains("/Subject <FEFF00410020002800740065007300740029>"));
+    assert!(project
+        .pdf("main.pdf")
+        .contains("/Keywords <FEFF0078002C0079>"));
+    let invalid = project.build("main.rv", &doc.replace("/Subject", "/Producer"));
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("/Producer"));
+}
+
+#[test]
+fn page_references_follow_automatic_breaks_and_fail_cleanly_for_missing_labels() {
+    let project = Project::new();
+    let body = "A survey paragraph with a unique reading.\\par\n".repeat(2400);
+    let doc = format!(
+        r"\documentclass{{article}}\begin{{document}}See final page \pageref{{last}}.\par {body}End\label{{last}}.\end{{document}}"
+    );
+    let r = project.build("pages.tex", &doc);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let bytes = fs::read(project.0.join("pages.pdf")).unwrap();
+    let pdf = inspect_pdf(&bytes);
+    let count: usize = pdf
+        .split("/Count ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(count > 50);
+    assert!(pdf.contains(&format!("See final page {count}.")));
+    let wrong = project.build("pages.tex", &doc.replace(r"\label{last}", r"\label{other}"));
+    assert!(!wrong.status.success());
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("unresolved page reference last"));
+    assert_eq!(bytes, fs::read(project.0.join("pages.pdf")).unwrap());
 }

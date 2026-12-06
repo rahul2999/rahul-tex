@@ -61,6 +61,15 @@ pub(super) struct Options {
     pub handlers: Vec<(String, Vec<Token>)>,
 }
 impl Options {
+    pub fn declaration(&mut self, input: &mut Input, at: usize) -> Result<()> {
+        if input.eat("*") {
+            self.fallback = Some(input.group()?);
+            Ok(())
+        } else {
+            self.declare(input.argument()?, input.group()?, at)
+        }
+    }
+
     pub fn declare(&mut self, name: String, body: Vec<Token>, at: usize) -> Result<()> {
         if self.handlers.iter().any(|(n, _)| n == &name) {
             return Err(Error::new(at, format!("duplicate package option {name}")));

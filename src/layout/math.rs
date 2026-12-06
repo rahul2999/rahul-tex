@@ -11,6 +11,17 @@ pub(crate) struct MathBox {
 }
 
 impl MathBox {
+    pub fn anchor(id: usize) -> Self {
+        Self {
+            marks: vec![Positioned {
+                x: 0.,
+                y: 0.,
+                mark: Mark::Anchor(id),
+            }],
+            ..Default::default()
+        }
+    }
+
     pub fn from_glyphs(glyphs: &[Glyph]) -> Self {
         let width = glyphs.iter().map(Glyph::width).sum();
         let Row::Ink {
@@ -153,7 +164,11 @@ impl MathBox {
                 });
             }
         }
-        result.width = right_x + side;
+        result.width = if right.is_empty() {
+            right_x - gap
+        } else {
+            right_x + side
+        };
         result
     }
 
@@ -191,7 +206,7 @@ pub(crate) struct Alignment {
 }
 
 impl Alignment {
-    pub fn new(rows: Vec<EquationRow>, style: Style, matrix: bool) -> Self {
+    pub fn new(rows: Vec<EquationRow>, style: Style, matrix: bool, left_aligned: bool) -> Self {
         let em = style.size;
         let mut widths = Vec::<f64>::new();
         for row in &rows {
@@ -211,7 +226,9 @@ impl Alignment {
                 if i > 0 && (matrix || i % 2 == 0) {
                     left += em;
                 }
-                let offset = if matrix {
+                let offset = if left_aligned {
+                    0.
+                } else if matrix {
                     (widths[i] - cell.width) / 2.
                 } else if i % 2 == 0 {
                     widths[i] - cell.width

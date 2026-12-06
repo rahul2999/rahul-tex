@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCALE_PAGES = (50, 100, 500, 1000)
 CASES = ("note", "brief", "report", "register")
 SITES = ("north pier", "outer inlet", "east marsh", "mill pond", "west shore", "reed bed")
 NOTES = (
@@ -73,7 +74,31 @@ def register():
     return sources, "\f".join(text_pages), []
 
 
+def survey_volume(pages):
+    """A fixed number of survey sheets with distinct prose and measurements on every page."""
+    tex_pages, typ_pages, expected = [], [], []
+    for sheet in range(1, pages + 1):
+        title = f"Survey sheet {sheet}"
+        tex, typ, words = [rf"\section*{{{title}}}"], ["= " + title], [title]
+        for station in range(6):
+            index = (sheet - 1) * 6 + station
+            label = f"Station {index + 1}"
+            note = f"At the {SITES[index % len(SITES)]}, reading {1701 + index} was recorded. {NOTES[index % len(NOTES)]}"
+            tex.append(rf"\textbf{{{label}}}. {note}")
+            typ.append(f"*{label}*. {note}")
+            words.append(f"{label}. {note}")
+        tex_pages.append("\n\n".join(tex))
+        typ_pages.append("\n\n".join(typ))
+        expected.append(" ".join(words))
+    return {
+        "tex": TEX_HEADER + "\\begin{document}\n" + "\n\\newpage\n".join(tex_pages) + "\n\\end{document}\n",
+        "typ": TYP_HEADER + "\n#pagebreak()\n".join(typ_pages) + "\n",
+    }, "\f".join(expected), []
+
+
 def fixture(case):
+    if case.startswith("sheets-"):
+        return survey_volume(int(case.removeprefix("sheets-")))
     if case == "register":
         return register()
     if case == "brief":
@@ -133,7 +158,7 @@ def normalized(text):
     return re.sub(r"[\s\u00ad-]+", "", unicodedata.normalize("NFKC", text))
 
 
-def validate(pdf, expected, links, poppler):
+def validate(pdf, expected, links, poppler, check_geometry=False):
     if not pdf.is_file():
         raise RuntimeError("The compiler did not produce a PDF")
     info = run([poppler["pdfinfo"], str(pdf)])
@@ -144,12 +169,17 @@ def validate(pdf, expected, links, poppler):
     if isinstance(expected, list):
         extracted = run([poppler["pdftotext"], "-layout", "-enc", "UTF-8", str(pdf), "-"])
         actual = [normalized(page) for page in extracted.removesuffix("\f").split("\f")]
-        if int(pages[1]) != len(expected) or actual != expected:
-            raise RuntimeError("Table content or page order differs from the fixture")
+        if int(pages[1]) != len(expected) or len(actual) != len(expected):
+            raise RuntimeError(f"Expected {len(expected)} pages, got {pages[1]} PDF pages and {len(actual)} text pages")
+        for index, (read, want) in enumerate(zip(actual, expected), 1):
+            if read != want:
+                raise RuntimeError(f"Content or page order differs on page {index}")
     else:
         extracted = run([poppler["pdftotext"], "-enc", "UTF-8", "-nopgbrk", str(pdf), "-"])
         if normalized(extracted) != expected:
             raise RuntimeError("Extracted PDF text differs from the complete fixture in reading order")
+    if check_geometry:
+        verify_page_geometry(pdf, len(expected), poppler)
     if links:
         rows = run([poppler["pdfinfo"], "-url", str(pdf)]).splitlines()
         actual = {row.split()[-1] for row in rows if re.match(r"^\s*\d+\s", row)}
@@ -158,7 +188,31 @@ def validate(pdf, expected, links, poppler):
     return int(pages[1]), pdf.stat().st_size
 
 
-def build_once(parent, engine, binary, sources, expected, links, poppler):
+def verify_page_geometry(pdf, count, poppler):
+    # Poppler's bounding boxes use PDF points measured from the top left.
+    from xml.etree import ElementTree
+    xml = run([poppler["pdftotext"], "-bbox", str(pdf), "-"])
+    pages = ElementTree.fromstring(xml).findall(".//{*}page")
+    if len(pages) != count:
+        raise RuntimeError("Unexpected page count in PDF geometry")
+    margin = 22 * 72 / 25.4
+    for number, page in enumerate(pages, 1):
+        width, height = (float(page.attrib[key]) for key in ("width", "height"))
+        if abs(width - 595.28) > 1 or abs(height - 841.89) > 1:
+            raise RuntimeError(f"Unexpected paper size on page {number}")
+        words = page.findall("{*}word")
+        if not words or words[0].text != "Survey":
+            raise RuntimeError(f"Missing heading on page {number}")
+        if abs(float(words[0].attrib["xMin"]) - margin) > 2:
+            raise RuntimeError(f"Heading misplaced on page {number}")
+        for word in words:
+            x, y, right, bottom = (float(word.attrib[key]) for key in ("xMin", "yMin", "xMax", "yMax"))
+            if not (margin - 3 <= x < right <= width - margin + 3 and
+                    margin - 4 <= y < bottom <= height - margin + 4):
+                raise RuntimeError(f"Text outside the body on page {number}: {word.text!r}")
+
+
+def build_once(parent, engine, binary, sources, expected, links, poppler, check_geometry=False):
     with tempfile.TemporaryDirectory(dir=parent) as work:
         work = Path(work)
         ext = "typ" if engine == "typst" else "tex"
@@ -167,7 +221,7 @@ def build_once(parent, engine, binary, sources, expected, links, poppler):
         start = time.perf_counter_ns()
         run_bytes(cmd, cwd=work)
         elapsed = time.perf_counter_ns() - start
-        pages, size = validate(work / "article.pdf", expected, links, poppler)
+        pages, size = validate(work / "article.pdf", expected, links, poppler, check_geometry)
         return elapsed, pages, size
 
 
@@ -182,6 +236,8 @@ def cpu_name():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=("standard", "scale"), default="standard",
+                        help="scale measures 50, 100, 500 and 1000-page volumes")
     parser.add_argument("--engines", nargs="+", choices=COMMANDS, default=list(COMMANDS))
     parser.add_argument("--rahul-tex", type=Path, default=ROOT / "target/release/rahul-tex")
     parser.add_argument("--compiler-commit", help="record the full Git SHA used to build the measured Rahul TeX binary")
@@ -194,9 +250,10 @@ def main():
         parser.error("use positive runs, nonnegative warmups and distinct engines")
     if args.compiler_commit and ("rahul-tex" not in args.engines or not re.fullmatch(r"[0-9a-f]{40}", args.compiler_commit)):
         parser.error("--compiler-commit needs a full lowercase Git SHA and the rahul-tex engine")
+    cases = CASES if args.suite == "standard" else [f"sheets-{n}" for n in SCALE_PAGES]
     if args.write_inputs:
         args.write_inputs.mkdir(parents=True, exist_ok=True)
-        for name in CASES:
+        for name in cases:
             for ext, source in fixture(name)[0].items():
                 (args.write_inputs / f"{name}.{ext}").write_bytes(source.encode())
         return
@@ -209,7 +266,7 @@ def main():
         "measured_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "os": platform.system(), "os_version": platform.mac_ver()[0] or platform.release(),
         "architecture": platform.machine(), "cpu": cpu_name(), "python": platform.python_version(),
-        "runs": args.runs, "warmups": args.warmups,
+        "suite": args.suite, "runs": args.runs, "warmups": args.warmups,
         "versions": {e: run([b, "--version"]).splitlines()[0] for e, b in binaries.items()},
         "poppler": run([poppler["pdfinfo"], "-v"]).splitlines()[0],
         "cases": {},
@@ -221,7 +278,7 @@ def main():
         report["rahul_tex_binary_sha256"] = hashlib.sha256(Path(binaries["rahul-tex"]).read_bytes()).hexdigest()
     print("fixture  engine      median_ms    p90_ms   pages    pdf_bytes", flush=True)
     with tempfile.TemporaryDirectory(prefix="rahul-tex-bench-") as parent:
-        for case in CASES:
+        for case in cases:
             sources, text, links = fixture(case)
             expected = [normalized(page) for page in text.split("\f")] if "\f" in text else normalized(text)
             samples = {e: [] for e in binaries}
@@ -229,7 +286,7 @@ def main():
                 offset = round_no % len(args.engines)
                 for engine in args.engines[offset:] + args.engines[:offset]:
                     try:
-                        ns, pages, size = build_once(parent, engine, binaries[engine], sources, expected, links, poppler)
+                        ns, pages, size = build_once(parent, engine, binaries[engine], sources, expected, links, poppler, args.suite == "scale")
                     except (OSError, RuntimeError, subprocess.TimeoutExpired) as err:
                         raise RuntimeError(f"{case}/{engine}, round {round_no}: {err}") from err
                     if round_no >= 0:
@@ -246,6 +303,11 @@ def main():
                     "elapsed_ns": [s["elapsed_ns"] for s in data],
                     "pdf_bytes_min": min(sizes), "pdf_bytes_max": max(sizes), "pages": pages,
                 }
+                if args.suite == "scale":
+                    report["cases"][case]["engines"][engine].update(
+                        median_pages_per_second=1000 * len(expected) / statistics.median(times),
+                        verified_pages_per_build=len(expected),
+                    )
                 size = str(min(sizes)) if min(sizes) == max(sizes) else f"{min(sizes)}-{max(sizes)}"
                 print(f"{case:8} {engine:10} {statistics.median(times):9.2f} "
                       f"{times[math.ceil(0.9 * len(times)) - 1]:9.2f} "

@@ -59,9 +59,30 @@ struct Parser<'a> {
     generated_bibliography: bool,
     bib: crate::bibliography::Bibliography,
     macros: HashMap<String, Macro>,
+    local_definitions: Vec<(String, Option<Macro>)>,
+    environments: Vec<String>,
 }
 
 impl Parser<'_> {
+    fn page_anchor(&mut self, key: &str) -> Option<usize> {
+        if !self.article.page_refs.previous.contains_key(key) {
+            return None;
+        }
+        let id = self.article.directory.len();
+        self.article.directory.push(crate::layout::contents::Entry {
+            kind: crate::layout::contents::Kind::Label,
+            physical: 0,
+            link: None,
+            link_page: false,
+            number: String::new(),
+            title: String::new(),
+            level: 0,
+            page: String::new(),
+        });
+        self.article.page_refs.anchors.insert(key.to_owned(), id);
+        Some(id)
+    }
+
     fn row_space(&mut self, style: Style, at: usize) -> Result<f64> {
         let option = self.input.options()?;
         if option.is_empty() {
@@ -270,7 +291,7 @@ impl Parser<'_> {
     }
     fn start_heading(&self, flow: &mut Flow, style: Style, level: usize) -> Style {
         if level == 0 {
-            flow.block(Block::PageBreak {
+            flow.block(Block::ClearPage {
                 recto: self.article.recto_chapters,
             });
             flow.block(Block::ChapterStart);
@@ -526,7 +547,11 @@ impl Parser<'_> {
                         }
                         self.input.spaces();
                         while self.input.eat(r"\label") {
-                            self.structure.label(self.input.argument()?, at)?;
+                            let key = self.input.argument()?;
+                            if let Some(TableRow::Caption(id, _)) = rows.last() {
+                                self.article.page_refs.anchors.insert(key.clone(), *id);
+                            }
+                            self.structure.label(key, at)?;
                             self.input.spaces();
                         }
                         if self.input.eat(r"\\") {
@@ -714,12 +739,21 @@ impl Parser<'_> {
         end: &str,
         depth: usize,
     ) -> Result<Boundary> {
-        if !self.article.xcolor {
-            return self.scope_inner(flow, style, end, depth);
+        let marker = self.local_definitions.len();
+        if self.article.xcolor {
+            self.article.colors.enter_group();
         }
-        self.article.colors.enter_group();
         let result = self.scope_inner(flow, style, end, depth);
-        self.article.colors.leave_group();
+        if self.article.xcolor {
+            self.article.colors.leave_group();
+        }
+        for (name, previous) in self.local_definitions.drain(marker..).rev() {
+            if let Some(previous) = previous {
+                self.macros.insert(name, previous);
+            } else {
+                self.macros.remove(&name);
+            }
+        }
         result
     }
 
@@ -738,9 +772,23 @@ impl Parser<'_> {
         loop {
             let t = self.input.pop()?;
             match self.input.text(t) {
+                r"\relax" => (),
+                r"\def" => {
+                    let (name, definition) = Macro::definition(self.input, t.at)?;
+                    let prior = self.macros.insert(name.clone(), definition);
+                    self.local_definitions.push((name, prior));
+                }
+                r"\ifnum" => self.input.numeric_conditional(&self.macros, t.at)?,
+                "\0environment" if end == "\0environment" => return Ok(Boundary::End),
                 "}" if end == "}" => return Ok(Boundary::End),
                 "\\end" => {
                     let name = self.input.argument()?;
+                    if self.environments.last() == Some(&name) {
+                        self.environments.pop();
+                        self.input
+                            .close_environment(&self.article.environments[&name].1, t.at)?;
+                        continue;
+                    }
                     if name == end {
                         return Ok(Boundary::End);
                     }
@@ -749,7 +797,11 @@ impl Parser<'_> {
                 "{" => self.nested(flow, style, "}", depth + 1)?,
                 " " => {
                     if flow.text.last().is_some_and(|g| g.c != '\t') {
-                        flow.text.push(Glyph::space_after(&flow.text, style));
+                        let space = match self.article.fonts.get_mut().space_width(style) {
+                            Some(width) => Glyph::font_space(width, style),
+                            None => Glyph::space_after(&flow.text, style),
+                        };
+                        flow.text.push(space);
                     }
                 }
                 r"\ " => flow.space(style),
@@ -968,7 +1020,32 @@ impl Parser<'_> {
                 {
                     self.heading(flow, style, depth, 3)?
                 }
-                r"\label" => self.structure.label(self.input.argument()?, t.at)?,
+                r"\label" => {
+                    let key = self.input.argument()?;
+                    self.structure.label(key.clone(), t.at)?;
+                    if let Some(id) = self.page_anchor(&key) {
+                        if flow.text.is_empty() {
+                            flow.blocks.push(Block::Entry(id, Vec::new()));
+                        } else {
+                            flow.text.push(Glyph::formula(
+                                crate::layout::math::MathBox::anchor(id),
+                                style,
+                            ));
+                        }
+                    }
+                }
+                r"\pageref" => {
+                    let key = self.input.argument()?;
+                    let refs = &mut self.article.page_refs;
+                    let page = refs
+                        .previous
+                        .get(&key)
+                        .filter(|v| !v.is_empty())
+                        .map_or("1", String::as_str);
+                    flow.text.extend(page.chars().map(|c| Glyph::new(c, style)));
+                    refs.uses.insert(key, t.at);
+                }
+                r"\pdfinfo" => self.article.pdf_info(self.input, t.at)?,
                 cmd @ (r"\ref" | r"\eqref") => {
                     let parentheses = cmd == r"\eqref";
                     if parentheses {
@@ -1264,7 +1341,8 @@ impl Parser<'_> {
                     flow.centered = true;
                     self.input.spaces();
                 }
-                r"\newpage" | r"\clearpage" => flow.block(Block::PageBreak { recto: false }),
+                r"\newpage" => flow.block(Block::PageBreak { recto: false }),
+                r"\clearpage" => flow.block(Block::ClearPage { recto: false }),
                 r"\textbf" | r"\textit" | r"\emph" | r"\texttt" | r"\textsf" => {
                     let face = match self.input.text(t) {
                         "\\textbf" => style.face.bold(),
@@ -1379,6 +1457,12 @@ impl Parser<'_> {
                 "\\begin" => {
                     let env = self.input.argument()?;
                     let mut inner = Flow::default();
+                    if let Some((begin, _)) = self.article.environments.get(&env) {
+                        begin.expand(self.input, t.at)?;
+                        self.environments.push(env);
+                        self.nested(flow, style, "\0environment", depth + 1)?;
+                        continue;
+                    }
                     match env.as_str() {
                         "align" | "align*" | "equation" | "equation*" => {
                             flow.block(Block::Equations(self.equations(&env, style, depth + 1)?))
@@ -1482,6 +1566,8 @@ impl Parser<'_> {
                             };
                             flow.block(Block::Float {
                                 contents: blocks,
+                                page_only: flags.contains('p')
+                                    && flags.chars().all(|c| matches!(c, '!' | 'p')),
                                 top: flags.is_empty() || flags.contains('t'),
                             });
                         }
@@ -1577,10 +1663,56 @@ impl Parser<'_> {
                 }
                 s => {
                     let c = s.chars().next().unwrap();
+                    let ordinary = |s: &str| {
+                        let mut it = s.chars();
+                        it.next().is_some_and(|c| {
+                            !c.is_control() && !c.is_whitespace() && !"\\{}$#_^~&".contains(c)
+                        }) && it.next().is_none()
+                    };
+                    if let Some(id) = self
+                        .article
+                        .fonts
+                        .get_mut()
+                        .for_style(style)
+                        .filter(|_| ordinary(s))
+                    {
+                        let mut word = s.to_owned();
+                        while ordinary(self.input.peek()) {
+                            let next = self.input.pop()?;
+                            word.push_str(self.input.text(next));
+                        }
+                        flow.text.push(Glyph::formula(
+                            self.article.fonts.get_mut().shape(id, word, style, t.at)?,
+                            style,
+                        ));
+                        continue;
+                    }
                     if (c.is_ascii_graphic() && !"}$#_^~".contains(c))
                         || c == '’'
                         || crate::fonts::extended(c).is_some()
                     {
+                        let c = if c == 'f'
+                            && style.face != Face::Mono
+                            && crate::fonts::latin_modern(style).is_some()
+                        {
+                            if self.input.eat("f") {
+                                if self.input.eat("i") {
+                                    'ﬃ'
+                                } else if self.input.eat("l") {
+                                    'ﬄ'
+                                } else {
+                                    'ﬀ'
+                                }
+                            } else if self.input.eat("i") {
+                                'ﬁ'
+                            } else if self.input.eat("l") {
+                                'ﬂ'
+                            } else {
+                                c
+                            }
+                        } else {
+                            c
+                        };
                         flow.text.push(Glyph::new(c, style));
                     } else {
                         return Err(Error::new(
@@ -1594,7 +1726,10 @@ impl Parser<'_> {
     }
 }
 
-pub fn parse(input: &mut Input) -> Result<Article> {
+pub fn parse(
+    input: &mut Input,
+    previous: std::collections::BTreeMap<String, String>,
+) -> Result<Article> {
     let mut p = Parser {
         input,
         article: Article::default(),
@@ -1608,7 +1743,10 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         generated_bibliography: false,
         bib: Default::default(),
         macros: HashMap::new(),
+        local_definitions: Vec::new(),
+        environments: Vec::new(),
     };
+    p.article.page_refs.previous = previous;
     p.article.preamble(p.input, &mut p.macros)?;
     let style = Style {
         latin_modern: p.article.latin_modern,
@@ -1669,6 +1807,6 @@ pub fn parse(input: &mut Input) -> Result<Article> {
         }
     };
     p.structure.resolve(&mut flow.blocks, entries, &p.article)?;
-    p.article.blocks = flow.blocks;
+    p.article.blocks = crate::layout::place_page_floats(flow.blocks);
     Ok(p.article)
 }

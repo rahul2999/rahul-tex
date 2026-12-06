@@ -3,7 +3,7 @@ use hayro_syntax::content::{ops::TypedInstruction as Op, TypedIter};
 use hayro_syntax::object::String as PdfString;
 use hayro_syntax::object::{Array, Dict, Name, Rect, Stream};
 use hayro_syntax::Pdf;
-use std::fmt::Write;
+use std::{collections::HashMap, fmt::Write};
 
 #[derive(Clone, Copy)]
 struct Matrix([f64; 6]);
@@ -35,6 +35,7 @@ impl Matrix {
 struct State {
     transform: Matrix,
     font: String,
+    cid_key: Option<String>,
     size: f64,
     word_space: f64,
     color: [f64; 3],
@@ -116,6 +117,45 @@ fn navigation(pdf: &Pdf) -> String {
     out
 }
 
+fn stream_data(stream: &Stream) -> Vec<u8> {
+    let raw = stream.raw_data();
+    if let Some(filter) = stream.dict().get::<Name>(b"Filter") {
+        assert_eq!(filter.as_str(), "FlateDecode");
+        miniz_oxide::inflate::decompress_to_vec_zlib(&raw).unwrap()
+    } else {
+        raw.to_vec()
+    }
+}
+
+// Resolve the Identity-H codes in the published PDF through its ToUnicode map.
+// A ligature can map one glyph to several UTF-16 code units.
+fn unicode_map(dict: &Dict) -> HashMap<u16, String> {
+    let stream = dict.get::<Stream>(b"ToUnicode").unwrap();
+    let data = stream_data(&stream);
+    let map = std::str::from_utf8(&data).unwrap();
+    let mut entries = HashMap::new();
+    for block in map.split("beginbfchar").skip(1) {
+        let (pairs, _) = block.split_once("endbfchar").unwrap();
+        for line in pairs.trim().lines() {
+            let (cid, value) = line.trim().split_once(' ').unwrap();
+            let hex = value.trim_matches(['<', '>']);
+            let (digits, tail) = hex.as_bytes().as_chunks::<4>();
+            assert!(tail.is_empty());
+            let units: Vec<_> = digits
+                .iter()
+                .map(|digits| {
+                    u16::from_str_radix(std::str::from_utf8(digits).unwrap(), 16).unwrap()
+                })
+                .collect();
+            entries.insert(
+                u16::from_str_radix(cid.trim_matches(['<', '>']), 16).unwrap(),
+                String::from_utf16(&units).unwrap(),
+            );
+        }
+    }
+    entries
+}
+
 // The writer can choose to deflate each page independently. Use the page tree
 // and stream lengths so an embedded font, image or imported page is never read as body text.
 pub fn pages(bytes: Vec<u8>) -> Vec<Page> {
@@ -139,20 +179,13 @@ pub fn pages(bytes: Vec<u8>) -> Vec<Page> {
                 .raw()
                 .get::<Stream>(b"Contents")
                 .expect("page content stream");
-            let data = resource.raw_data();
-            let data = if resource.dict().contains_key(b"Filter") {
-                assert_eq!(
-                    resource.dict().get::<Name>(b"Filter").unwrap().as_str(),
-                    "FlateDecode"
-                );
-                miniz_oxide::inflate::decompress_to_vec_zlib(&data).unwrap()
-            } else {
-                data.to_vec()
-            };
+            let data = stream_data(&resource);
+            let mut maps = HashMap::new();
             let mut ops = TypedIter::new(&data);
             let mut state = State {
                 transform: Matrix::IDENTITY,
                 font: String::new(),
+                cid_key: None,
                 size: 0.,
                 word_space: 0.,
                 color: [0.; 3],
@@ -171,6 +204,15 @@ pub fn pages(bytes: Vec<u8>) -> Vec<Page> {
                             .or_else(|| dict.get::<Name>(b"Subtype"))
                             .unwrap();
                         state.font = name.as_str().split('+').next_back().unwrap().to_owned();
+                        state.cid_key = dict
+                            .get::<Name>(b"Encoding")
+                            .filter(|n| n.as_str() == "Identity-H")
+                            .map(|_| {
+                                let key = v.0.as_str().to_owned();
+                                maps.entry(key.clone())
+                                    .or_insert_with(|| unicode_map(&dict));
+                                key
+                            });
                         state.size = v.1.as_f64();
                     }
                     Op::WordSpacing(v) => state.word_space = v.0.as_f64(),
@@ -188,7 +230,16 @@ pub fn pages(bytes: Vec<u8>) -> Vec<Page> {
                     }
                     Op::ShowText(v) => {
                         let [a, b, c, d, x, y] = state.transform.concat(text_matrix).0;
-                        let label: String = v.0.as_bytes().iter().map(|b| char::from(*b)).collect();
+                        let label: String = if let Some(key) = &state.cid_key {
+                            let (codes, tail) = v.0.as_bytes().as_chunks::<2>();
+                            assert!(tail.is_empty());
+                            codes
+                                .iter()
+                                .map(|c| maps[key][&u16::from_be_bytes(*c)].as_str())
+                                .collect()
+                        } else {
+                            v.0.as_bytes().iter().map(|b| char::from(*b)).collect()
+                        };
                         write!(
                             out.trace,
                             "text {x:.2} {y:.2} {} {:.2} {label:?}",

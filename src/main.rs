@@ -68,17 +68,51 @@ fn compile(
         input::project_dirs(path, options.root).map_err(|e| Diagnostic::file("input", path, e))?;
     version::check_project(&source_dir, options.root.map(|_| root.as_path()), inputs)?;
     let source = fs::read(path).map_err(|e| Diagnostic::file("input", path, e))?;
+    let mut previous = std::collections::BTreeMap::new();
+    let mut pass = 0;
     let mut input = input::Input::new(path, source, source_dir, root)
         .map_err(|e| Diagnostic::file("input", path, e))?;
-    let parsed = parser::parse(&mut input);
-    if options.json {
-        inputs.extend(input.source_files().map(Path::to_owned));
-        inputs.sort_unstable();
-        inputs.dedup();
-    }
-    let mut article = parsed.map_err(|error| input.diagnostic(error))?;
-    let pages = layout::contents::typeset(&mut article)
-        .map_err(|msg| Diagnostic::file("layout", path, msg))?;
+    let (article, pages) = loop {
+        pass += 1;
+        let parsed = parser::parse(&mut input, previous);
+        if options.json {
+            inputs.extend(input.source_files().map(Path::to_owned));
+            inputs.sort_unstable();
+            inputs.dedup();
+        }
+        let mut article = parsed.map_err(|error| input.diagnostic(error))?;
+        let pages = layout::contents::typeset(&mut article)
+            .map_err(|msg| Diagnostic::file("layout", path, msg))?;
+        let refs = &article.page_refs;
+        let mut next = std::collections::BTreeMap::new();
+        for (key, &at) in &refs.uses {
+            let page = match refs.anchors.get(key) {
+                Some(&id) if !article.directory[id].page.is_empty() => {
+                    article.directory[id].page.clone()
+                }
+                None if !refs.previous.contains_key(key) => String::new(),
+                _ => {
+                    return Err(input.diagnostic(input::Error::new(
+                        at,
+                        format!("unresolved page reference {key}"),
+                    )))
+                }
+            };
+            next.insert(key.clone(), page);
+        }
+        if next == refs.previous {
+            break (article, pages);
+        }
+        if pass >= 8 {
+            return Err(Diagnostic::file(
+                "layout",
+                path,
+                "page references did not converge",
+            ));
+        }
+        previous = next;
+        input.rewind();
+    };
     if !write_pdf {
         return Ok(None);
     }
@@ -92,8 +126,9 @@ fn compile(
             ));
         }
     }
-    save_pdf(&output, &pdf::encode(&pages, &article))
-        .map_err(|e| Diagnostic::file("output", &output, e))?;
+    let bytes =
+        pdf::encode(&pages, &article).map_err(|e| Diagnostic::file("output", &output, e))?;
+    save_pdf(&output, &bytes).map_err(|e| Diagnostic::file("output", &output, e))?;
     Ok(Some(output))
 }
 
@@ -150,7 +185,9 @@ fn main() -> ExitCode {
                 "\nJPEG decoder (MIT license)\n",
                 include_str!("../vendor/jpeg-decoder/LICENSE-MIT"),
                 "\n",
-                include_str!("../assets/vector-licenses.txt")
+                include_str!("../assets/vector-licenses.txt"),
+                "\n",
+                include_str!("../assets/font-library-licenses.txt")
             )
         ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),

@@ -18,28 +18,45 @@ Each link below opens an example that the CLI can build.
 
 | Document | Implemented and tested | Known gaps |
 | --- | --- | --- |
-| [Article](../tests/fixtures/documents/article.tex) | Title and author blocks, explicit dates, numbered and starred headings through subsubsection, nested numbered lists, forward and backward number references | Running heads, page references, hyperlinks on ordinary number references |
+| [Article](../tests/fixtures/documents/article.tex) | Title and author blocks, explicit dates, numbered and starred headings through subsubsection, nested numbered lists, forward and backward number references | Running heads and hyperlinks on ordinary number references |
 | [Report](../tests/fixtures/documents/report.tex) | Chapters, section counters, page numbers, preamble inputs, nested body inputs and page breaks around included files | Selective builds with `\includeonly`, auxiliary files, per-chapter bibliography |
 | [Book](../tests/fixtures/documents/book.tex) | Chapter numbering, odd-page chapter openings and page numbers. The `openany` and `oneside` options permit consecutive chapter pages | Front and back matter, indexes, custom page styles and running heads |
 | [Research paper](../tests/fixtures/documents/paper.tex) | Inline math in dollar signs or `\(…\)`, display math in `\[…\]`, superscripts and subscripts, explicit bibliography entries and numeric citations | General math symbol and font coverage |
 | [Equations and citations](../tests/fixtures/documents/research.tex) with a [.bib database](../tests/fixtures/documents/parts/sources.bib) | Aligned and numbered equation rows, forward equation references, nested fractions and square roots, citations and a generated numeric bibliography | Custom equation tags, BibLaTeX/Biber |
 | [Matrix and package example](../tests/fixtures/documents/matrix.tex) | Two matrix layouts, indexed roots, package dependencies and options, full-width table rules and a [custom bibliography style](../tests/fixtures/documents/parts/field-order.bst) that sorts by title and labels citations by year | General arrays, arbitrary TeX output from bibliography styles |
 | [Package example](../tests/fixtures/documents/packages.tex) | Landscape A5, colored text and a clickable URL, trimmed column rules, a named math operator, text in display math and a PNG scaled to fit two bounds | Arbitrary named link targets and mathematical limits on starred operator declarations |
-| [CV](../tests/fixtures/documents/cv.tex) | Styled text, unnumbered headings, bullet lists and clickable external links. Separate CLI tests cover minipages and the bundled fonts and icons | Custom CV classes, arbitrary installed fonts, general Unicode shaping |
+| [CV](../tests/fixtures/documents/cv.tex) | Styled text, unnumbered headings, bullet lists and clickable external links. Separate CLI tests cover minipages and the bundled fonts and icons | Templates requiring unsupported class primitives, variable fonts and full multilingual typography |
 | [Letter](../tests/fixtures/documents/letter.tex) | Sender and recipient addresses, explicit date, salutation, body, closing and signature. Each letter starts a new page | Mailing labels, enclosure and copy lists, custom letterhead |
 | [Slides](../tests/fixtures/documents/slides.tex) | Basic Beamer title pages and titled frames in 4:3 or 16:9 format. A frame that exceeds one page produces a build error | Themes, overlays, navigation bars, notes and automatic frame splitting |
 | [Data sheet](../tests/fixtures/documents/data.tex) | Block `tabular` with left, centered and right-aligned columns, inline cell styles and horizontal rules, including inside `center` | Decimal-aligned columns and arbitrary column type definitions |
-| [Local template](../tests/fixtures/documents/template.tex) | A project-local `.sty` file can declare its package and format, load supported dependencies and define macros. Repeated loads run once | Custom document classes, arbitrary TeX primitives and general-purpose package execution |
+| [Local template](../tests/fixtures/documents/template.tex) | A project-local `.sty` file can declare its package and format, load supported dependencies and define macros. Repeated loads run once | Arbitrary TeX primitives and general-purpose package execution |
 | [Signal plates](../tests/fixtures/documents/plates.tex) | Four pages with different margins, named layout reuse, rotations in both directions, ordered scaling, centered images and continuous page numbers | Layout changes within a minipage, custom paper sizes mid-document |
 | [Harbor signal card](../tests/fixtures/documents/signals.tex) | Inline angled text, a sideways `tabular` with vector rules and a progressive JPEG placed at two sizes | Paragraphs and page breaks inside rotated boxes, EXIF auto-orientation, ICC color management |
-| [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | Deferred float placement, user-specified trimming and color-profile handling |
+| [Illustrated document](../tests/fixtures/documents/graphics.tex) | Static PNG images with transparency, natural size or an explicit width or height. The package example also checks proportional scaling to fit both bounds. Repeated uses share the pixel data in the PDF | General top and bottom float placement, user-specified trimming and color-profile handling |
 | [Harbor entrance](../tests/fixtures/documents/vectors.tex) | A vector SVG with reusable buoys and selectable text, followed by two cropped PDF pages with different internal rotations | SVG gradients, filters, stylesheets and external assets, PDF page annotations and interactive forms |
 
 ## Text, classes and packages
 
 Both file extensions use the same class options, command syntax and package search rules. An article defaults to 12 pt on US Letter. Use an explicit class option for a different body size and `\geometry` for margins and paper dimensions. Blank lines start paragraphs. Commands such as `\textbf`, `\textit`, `\emph`, `\texttt` and scoped size declarations change the surrounding text. The compiler supports common accented Latin letters, typographic quotes and dashes, and US English hyphenation.
 
-Reports, books and documents that load `lmodern` embed the Latin Modern faces used in the document. Other articles use standard PDF fonts. Inline links, lists and the available math and graphics constructs are covered in the examples above. General-purpose TeX macro execution, custom document classes and multilingual shaping remain outside the supported subset.
+Reports, books and documents that load `lmodern` embed the Latin Modern faces used in the document. Other articles use standard PDF fonts by default. Bundled Latin Modern text composes common `ff`, `fi`, `fl`, `ffi` and `ffl` ligatures. Copying or searching the PDF preserves the letters.
+
+Load `fontspec` to select a text face.
+
+~~~tex
+\usepackage{fontspec}
+\setmainfont{Latin Modern Roman}
+~~~
+
+Use a project-relative filename such as `\setmainfont{fonts/body.otf}` for reproducible builds. A named family selects available regular, bold and italic faces on the machine. Selecting a single file uses that face for all styles. The compiler embeds a searchable subset of static TrueType and CFF outlines. It shapes text with the selected font, including ligatures and contextual Arabic letters, and orders mixed-direction words within a line. Font coverage, script-specific line breaking and math typesetting have separate limits. Variable fonts and advanced selection options remain unsupported.
+
+### Local classes, macros and environments
+
+A project-local `.cls` can declare options, forward them with `\PassOptionsToClass`, and inherit from another local class or a supported built-in class through `\LoadClass` or `\LoadClassWithOptions`. The CLI reports cycles and includes the resolved classes in its JSON input list. Only supported commands can run inside class and style files.
+
+The definition `\def\pair#1,#2;{#1 and #2}` takes two delimited arguments. Definitions inside a group are local to that group. Integer conditionals accept signed decimal operands, `<`, `=` or `>`, and nested branches, as in `\ifnum 3>2 yes\else no\fi`. `\newenvironment` and `\renewenvironment` support arguments, an optional first-argument default and begin/end code.
+
+To set PDF document properties, use `\pdfinfo{/Title (Survey) /Subject (Field readings)}`. Supported keys are Title, Author, Subject, Keywords and Creator. The producer field records the compiler version.
 
 ## Checking documents and reading diagnostics
 
@@ -61,7 +78,7 @@ Reports and books default to a separate title page with a hidden page number. St
 
 Use `\tableofcontents`, `\listoffigures` and `\listoftables` to generate lists with page numbers during compilation. The lists indent entries by level, wrap long titles with a hanging indent, and align page numbers at the right margin. `\pagenumbering{roman}`, `{Roman}` and `{arabic}` begin new numbering sections. `\appendix` switches the top-level counter to letters. `hyperref` adds clickable list entries and supports top-level `\pdfbookmark[0]{Title}{key}` outlines. `\thispagestyle{empty}` hides the current page number.
 
-Place a `\caption[Short title]{Full title}` and a subsequent `\label` inside `figure` or `table`. The compiler places these blocks in source order and keeps them together when they fit on a page. `\footnote{...}` reserves space at the bottom of the page that contains its marker. Split `\footnotemark` and `\footnotetext` commands are available. Cross-references inside footnotes remain a limitation.
+Place a `\caption[Short title]{Full title}` and a subsequent `\label` inside `figure` or `table`. In single-column documents, `[p]` and `[!p]` queue figures and tables on dedicated float pages. `\clearpage` flushes the queue. Other placement combinations keep figures and tables in source order. Use `\pageref{key}` to print the page number of a label, including forward references and Roman-numbered pages. `\footnote{...}` reserves space at the bottom of the page that contains its marker. Split `\footnotemark` and `\footnotetext` commands are available. Cross-references inside footnotes remain a limitation.
 
 | Construct | Supported behavior |
 | --- | --- |
@@ -70,7 +87,7 @@ Place a `\caption[Short title]{Full title}` and a subsequent `\label` inside `fi
 | `adjustbox` | `minipage=<width>` gives block content a fixed line width. Add `center` to center that box. |
 | `minted` | Literal ASCII text and native Java highlighting, with optional `linenos` and `frame=lines`. Source lines retain their indentation, including in centered figures. Long lines can extend into the margin. Shell escape stays disabled. |
 | `dirtree` and inline circles | Depth-numbered directory trees and a single `\tikz\draw` or `\tikz\fill` circle path. General TikZ paths remain unsupported. |
-| `IEEEtran` with `conference` | Native two-column layout, a title spanning both columns, author and affiliation blocks, abstract and keywords. Custom `.cls` execution, conference-column footnotes and full publisher styling remain gaps. |
+| `IEEEtran` with `conference` | Native two-column layout, a title spanning both columns, author and affiliation blocks, abstract and keywords. Publisher-specific class internals, conference-column footnotes and full publisher styling remain gaps. |
 
 ### Loading packages
 
@@ -120,7 +137,7 @@ The order of `graphicx` options matters. In `\includegraphics[width=90pt,angle=9
 
 ## Equations and citations
 
-Load `amsmath` to use `align`, `align*` or a nested `aligned` environment. Put `&` before each alignment point and `\\` between rows. Each numbered row can have a `\label`. Cite its number in parentheses with `\eqref`, including before the equation appears. Use `\notag` or `\nonumber` to skip a row number. For a single display, use `equation` or `equation*`.
+Load `amsmath` to use `align`, `align*` or a nested `aligned` environment. Put `&` before each alignment point and `\\` between rows. Each numbered row can have a `\label`. Cite its number in parentheses with `\eqref`, including before the equation appears. Use `\notag` or `\nonumber` to skip a row number. The `cases` environment lays out two left-aligned columns under one left brace. Use `&` between the expression and its condition, and `\\` between rows. For a single display, use `equation` or `equation*`.
 
 ```tex
 \begin{align}
@@ -145,7 +162,7 @@ The [document checks](../benchmarks/documents.py) build the same sixteen sources
 
 The broader compatibility targets have different foundations. pdfLaTeX runs the LaTeX format on pdfTeX with the classes, fonts and packages installed in a TeX distribution. Tectonic uses a XeTeX-derived engine, a versioned resource bundle, native Unicode/OpenType support and automatic TeX and BibTeX reruns. A package can implement its own language using TeX macros and primitives. Full package compatibility requires those execution semantics as well as the commands visible in a document.
 
-Important unimplemented areas include general macro expansion and conditionals, loading custom document classes and executing arbitrary style files, multilingual shaping, advanced mathematics, float placement and full BibTeX style semantics. The CLI runs with shell escape disabled. The [benchmark guide](../benchmarks/README.md) describes the measured workloads and reference tool versions.
+Remaining limits include arbitrary TeX primitives and package execution, script-specific paragraph layout, advanced mathematics, general top and bottom float placement, and full BibTeX style semantics. The CLI runs with shell escape disabled. The [benchmark guide](../benchmarks/README.md) describes the measured workloads and reference tool versions.
 
 ## Additional reference checks
 
@@ -156,7 +173,7 @@ These probes used pdfTeX 1.40.29 with TeX Live 2026 and Tectonic 0.17.0 with its
 | Local `.sty` defining an ordinary `\newcommand` | Passed | Passed | Passed |
 | `amsmath` aligned equations containing a fraction and a square root | Passed with native equation layout | Passed | Passed |
 | A `.bib` database with the `plain` bibliography style | Passed with native bibliography processing | Passed with BibTeX and reruns | Passed with automatic processing |
-| `fontspec` selecting a Latin Modern OpenType file and printing accented text | Unsupported package | Engine rejected `fontspec` | Passed |
+| `fontspec` selecting a Latin Modern OpenType file and printing accented text | Passed with a static OpenType face | Engine rejected `fontspec` | Passed |
 
 ## Explicit spacing
 

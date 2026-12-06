@@ -40,6 +40,11 @@ impl Parser<'_> {
                 style.color = Some(self.read_color(t.at)?);
                 continue;
             }
+            if next == r"\ifnum" {
+                let t = self.input.pop()?;
+                self.input.numeric_conditional(&self.macros, t.at)?;
+                continue;
+            }
             if let Some(m) = self.macros.get(next) {
                 let token = self.input.pop()?;
                 m.expand(self.input, token.at)?;
@@ -188,6 +193,7 @@ impl Parser<'_> {
                 let env = self.input.argument()?;
                 let fences = match env.as_str() {
                     "aligned" | "matrix" | "smallmatrix" => None,
+                    "cases" if self.article.amsmath => Some(("{", "")),
                     "pmatrix" => Some(("(", ")")),
                     "bmatrix" => Some(("[", "]")),
                     "Bmatrix" => Some(("{", "}")),
@@ -281,7 +287,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn equations(&mut self, env: &str, style: Style, depth: usize) -> Result<Alignment> {
-        let matrix = env.ends_with("matrix");
+        let cases = env == "cases";
+        let matrix = cases || env.ends_with("matrix");
         let aligned = matrix || matches!(env, "align" | "align*" | "aligned");
         let numbered = matches!(env, "equation" | "align");
         let mut rows = Vec::new();
@@ -293,6 +300,9 @@ impl Parser<'_> {
             cell.extend(self.math_sequence(End::Cell, style, !matrix, depth)?);
             let t = self.input.pop()?;
             match self.input.text(t) {
+                "&" if cases && !cells.is_empty() => {
+                    return Err(Error::new(t.at, "cases accepts at most two columns"))
+                }
                 "&" if aligned => cells.push(MathBox::from_glyphs(&std::mem::take(&mut cell))),
                 r"\label" if numbered => {
                     if label.is_some() {
@@ -319,6 +329,11 @@ impl Parser<'_> {
                         return Err(Error::new(t.at, "unexpected row break in equation"));
                     }
                     cells.push(MathBox::from_glyphs(&std::mem::take(&mut cell)));
+                    if let Some((key, _)) = &label {
+                        if let Some(id) = self.page_anchor(key) {
+                            cells[0].place(MathBox::anchor(id), 0., 0.);
+                        }
+                    }
                     let number = if numbered && !suppress {
                         Some(
                             self.structure
@@ -349,6 +364,6 @@ impl Parser<'_> {
                 token => return Err(Error::new(t.at, format!("unexpected {token} in {env}"))),
             }
         }
-        Ok(Alignment::new(rows, style, matrix))
+        Ok(Alignment::new(rows, style, matrix, cases))
     }
 }

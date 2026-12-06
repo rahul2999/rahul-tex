@@ -245,3 +245,48 @@ text 72.00 710.04 Times-Roman 9.96 "Done"
 ## current_option
 page 612.00 x 792.00
 text 72.00 710.04 Times-Roman 9.96 "Alternate inner"
+
+## local_class
+page 595.28 x 841.89
+text 72.00 759.93 Times-Roman 9.96 "Harbor"
+
+## scoped_macro
+page 612.00 x 792.00
+text 72.00 708.04 Times-Roman 11.96 "Bx Ay"
+
+## conditional_environment
+page 612.00 x 792.00
+text 72.00 708.04 Times-Bold 11.96 "Signal"
+text 103.90 708.04 Times-Roman 11.96 ": North Done."
+
+## pdf_info
+page 612.00 x 792.00
+text 72.00 708.04 Times-Roman 11.96 "Survey"
+
+## text_ligatures
+page 612.00 x 792.00
+text 72.00 710.04 LMRoman10-Regular 9.96 "o\u{99}ce \u{97}eld \u{98}ag"
+
+## font_selection
+page 612.00 x 792.00
+text 72.00 710.04 LMRoman10-Regular 9.96 "o"
+text 76.98 710.04 LMRoman10-Regular 9.96 "ffi"
+text 85.28 710.04 LMRoman10-Regular 9.96 "c"
+text 89.70 710.04 LMRoman10-Regular 9.96 "e"
+text 97.44 710.04 LMRoman10-Regular 9.96 "fi"
+text 102.98 710.04 LMRoman10-Regular 9.96 "e"
+text 107.41 710.04 LMRoman10-Regular 9.96 "l"
+text 110.18 710.04 LMRoman10-Regular 9.96 "d"
+text 119.03 710.04 LMRoman10-Regular 9.96 "fl"
+text 124.57 710.04 LMRoman10-Regular 9.96 "a"
+text 129.55 710.04 LMRoman10-Regular 9.96 "g"
+
+## float_pages
+page 612.00 x 792.00
+text 72.00 708.04 Times-Roman 11.96 "See page ii."
+text 72.00 693.60 Times-Roman 11.96 "More text."
+page 612.00 x 792.00
+text 72.00 405.27 Times-Roman 11.96 "Gauge"
+text 268.14 380.87 Times-Roman 11.96 "Figure 1: Depth"
+page 612.00 x 792.00
+text 72.00 708.04 Times-Roman 11.96 "End."

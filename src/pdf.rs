@@ -3,6 +3,7 @@ use crate::article::Article;
 use crate::fonts::{latin_modern, Font};
 use crate::layout::{icon, Face, Mark, Page};
 mod cff;
+mod opentype;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::io::Write as IoWrite;
@@ -16,6 +17,7 @@ fn literal(s: &str) -> String {
                 escaped.push(c);
             }
             '’' => escaped.push_str("\\222"),
+            'ﬀ'..='ﬄ' => write!(escaped, "\\{:03o}", Font::index(c) + 32).unwrap(),
             '•' => escaped.push_str("\\225"),
             '\u{a0}' => escaped.push(' '),
             '±' => escaped.push_str("\\261"),
@@ -102,7 +104,7 @@ fn content(page: &Page) -> String {
         }
         let (x, y) = (m.x, m.y);
         let color = match &m.mark {
-            Mark::Text { style, .. } => style.color,
+            Mark::Shaped { style, .. } | Mark::Text { style, .. } => style.color,
             Mark::Circle { color, .. }
             | Mark::Rule { color, .. }
             | Mark::Delimiter { color, .. }
@@ -120,6 +122,30 @@ fn content(page: &Page) -> String {
         }
         match &m.mark {
             Mark::PageStyle(_) | Mark::Anchor(_) | Mark::Note(_) => (),
+            Mark::Shaped { run, style } => {
+                writeln!(stream, "BT /OT{} {:.4} Tf", run.font, style.size).unwrap();
+                for cluster in run.glyphs.chunk_by(|a, b| a.cluster == b.cluster) {
+                    let text = &run.text[cluster[0].cluster.clone()];
+                    let actual = cluster.len() > 1 || cluster[0].actual_text;
+                    if actual {
+                        writeln!(stream, "/Span << /ActualText {} >> BDC", metadata(text)).unwrap();
+                    }
+                    for glyph in cluster {
+                        writeln!(
+                            stream,
+                            "1 0 0 1 {:.4} {:.4} Tm <{:04X}> Tj",
+                            x + glyph.x,
+                            y + glyph.y,
+                            glyph.cid
+                        )
+                        .unwrap();
+                    }
+                    if actual {
+                        stream.push_str("EMC\n");
+                    }
+                }
+                stream.push_str("ET\n");
+            }
             Mark::Circle {
                 radius: r, filled, ..
             } => {
@@ -269,7 +295,12 @@ fn embed_font(objects: &mut Vec<Vec<u8>>, font: &Font, codes: &BTreeSet<u8>) -> 
         .map(u16::to_string)
         .collect::<Vec<_>>()
         .join(" ");
-    objects.push(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding /FirstChar {first} /LastChar {last} /Widths [{widths}] /FontDescriptor {descriptor_id} 0 R >>").into_bytes());
+    let encoding = if codes.range(150..=154).next().is_some() {
+        "<< /BaseEncoding /WinAnsiEncoding /Differences [150 /f_f /f_i /f_l /f_f_i /f_f_l] >>"
+    } else {
+        "/WinAnsiEncoding"
+    };
+    objects.push(format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding {encoding} /FirstChar {first} /LastChar {last} /Widths [{widths}] /FontDescriptor {descriptor_id} 0 R >>").into_bytes());
     objects.len()
 }
 
@@ -286,7 +317,7 @@ fn radical_font(objects: &mut Vec<Vec<u8>>) -> usize {
     objects.len()
 }
 
-pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
+pub fn encode(pages: &[Page], a: &Article) -> Result<Vec<u8>, String> {
     let mut objects = vec![b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(), Vec::new()];
     // The supported Symbol operator uses a non-Unicode PDF character code.
     const SYMBOL_MAP: &str = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
@@ -376,8 +407,18 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         )
         .unwrap();
     }
+    let fonts = a.fonts.borrow();
+    for (id, font) in fonts
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !f.unicode.is_empty())
+    {
+        let obj = opentype::embed(&mut objects, font)?;
+        write!(resources, " /OT{id} {obj} 0 R").unwrap();
+    }
     let mut images = String::new();
-    let mut version = "1.4";
+    let mut version = if fonts.faces.is_empty() { "1.4" } else { "1.6" };
     for (i, image) in a.images.items.iter().enumerate() {
         let raster_attrs = |width, height| {
             format!(" /Type /XObject /Subtype /Image /Width {width} /Height {height} /BitsPerComponent 8")
@@ -442,7 +483,12 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     for page in pages {
         let mut annots = String::new();
         visit(page, Transform::IDENTITY, &mut |m, transform| {
-            if let Mark::Text { style, width, .. } = &m.mark {
+            let linked = match &m.mark {
+                Mark::Text { style, width, .. } => Some((style, *width)),
+                Mark::Shaped { style, run } => Some((style, run.width)),
+                _ => None,
+            };
+            if let Some((style, width)) = linked {
                 if let Some(link) = style.link {
                     let uri = &a.links[link];
                     write!(annots, "{} 0 R ", objects.len() + 1).unwrap();
@@ -544,6 +590,10 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         catalog.push_str(" >>");
         objects[0] = catalog.into_bytes();
     }
+    let mut extra_info = String::new();
+    for (key, value) in &a.info {
+        write!(extra_info, " /{key} {}", metadata(value)).unwrap();
+    }
     let credits = if uses_icons {
         "/IconCredits (Icons adapted from Font Awesome Free 5.15.4 by Fonticons, Inc., https://fontawesome.com/, under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)"
     } else {
@@ -551,7 +601,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
     };
     objects.push(
         format!(
-            "<< /Title {} /Author {} /Producer {} {credits} >>",
+            "<< /Title {} /Author {} /Producer {}{extra_info} {credits} >>",
             metadata(&a.title),
             metadata(&a.author),
             literal(env!("RAHUL_TEX_PDF_PRODUCER"))
@@ -578,5 +628,5 @@ pub fn encode(pages: &[Page], a: &Article) -> Vec<u8> {
         "trailer\n<< /Size {count} /Root 1 0 R /Info {info} 0 R >>\nstartxref\n{xref}\n%%EOF"
     )
     .unwrap();
-    doc
+    Ok(doc)
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added local class inheritance and option forwarding, parameterized definitions, integer conditionals and custom environments. Added page references, dedicated float pages, piecewise equations and PDF document properties.
+- Added selectable static OpenType text fonts, contextual shaping and searchable embedded subsets. Bundled Latin Modern text renders common ligatures.
+- Added checked 50-, 100-, 500- and 1,000-page PDF benchmarks with per-page text and geometry validation.
+
 - PDFs record the compiler version and, for development builds from Git, the compiler commit. Build and check honor project `.rahul-tex-version` files. VS Code shows version mismatches in Problems and preserves the previous preview.
 
 - The VS Code extension can refresh open PDF previews when a project input is saved. Manual builds and checks have a cancel control, and compiler errors link to Problems, CLI settings or the output log.
