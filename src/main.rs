@@ -8,7 +8,10 @@ mod hyphenation;
 mod icons;
 mod input;
 mod layout;
-mod package_cache;
+mod package_downloads;
+#[cfg(test)]
+#[path = "../tests/support/package_icons.rs"]
+mod package_icon_tests;
 mod parser;
 mod pdf;
 mod structure;
@@ -52,6 +55,7 @@ fn compile(
     options: &Options,
     write_pdf: bool,
     inputs: &mut Vec<PathBuf>,
+    downloads: &mut package_downloads::Downloads,
 ) -> Result<Option<PathBuf>, Diagnostic> {
     let path = options.source;
     let ext = path.extension().and_then(OsStr::to_str).unwrap_or("");
@@ -75,7 +79,7 @@ fn compile(
         .map_err(|e| Diagnostic::file("input", path, e))?;
     let (article, pages) = loop {
         pass += 1;
-        let parsed = parser::parse(&mut input, previous);
+        let parsed = parser::parse(&mut input, previous, downloads);
         if options.json {
             inputs.extend(input.source_files().map(Path::to_owned));
             inputs.sort_unstable();
@@ -198,7 +202,11 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             };
             let mut inputs = Vec::new();
-            let result = compile(&options, cmd == "build", &mut inputs);
+            let mut downloads = package_downloads::Downloads::default();
+            let result = compile(&options, cmd == "build", &mut inputs, &mut downloads);
+            if let Some(message) = downloads.warning {
+                eprintln!("warning: {message}");
+            }
             if options.json {
                 println!("{}", diagnostic::json_result(&result, &inputs));
             } else {

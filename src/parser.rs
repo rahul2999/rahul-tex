@@ -48,6 +48,7 @@ enum Boundary {
 
 struct Parser<'a> {
     input: &'a mut Input,
+    downloads: &'a mut crate::package_downloads::Downloads,
     article: Article,
     structure: crate::structure::Structure,
     enumerations: Vec<usize>,
@@ -1654,12 +1655,12 @@ impl Parser<'_> {
                     let request = crate::icons::IconRequest::parse(command.to_owned(), self.input)?;
                     let icon = self.article.icons.as_mut().unwrap().render(
                         request,
-                        self.input,
+                        self.downloads,
                         self.article.fonts.get_mut(),
                         style,
                         t.at,
                     )?;
-                    flow.text.push(Glyph::formula(icon, style));
+                    flow.text.push(icon);
                 }
                 "\\%" | "\\$" | "\\#" | "\\&" | "\\_" | "\\{" | "\\}" => flow
                     .text
@@ -1735,9 +1736,11 @@ impl Parser<'_> {
 pub fn parse(
     input: &mut Input,
     previous: std::collections::BTreeMap<String, String>,
+    downloads: &mut crate::package_downloads::Downloads,
 ) -> Result<Article> {
     let mut p = Parser {
         input,
+        downloads,
         article: Article::default(),
         structure: Default::default(),
         enumerations: Vec::new(),

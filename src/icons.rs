@@ -2,8 +2,8 @@
 use crate::{
     fonts::opentype::Fonts,
     input::{Error, Input, Result},
-    layout::{math::MathBox, Style},
-    package_cache::{Package, Resource},
+    layout::{Glyph, Style},
+    package_downloads::{Downloads, Package, Resource},
 };
 use std::collections::HashMap;
 
@@ -105,18 +105,27 @@ impl FontAwesome {
     fn font(
         &mut self,
         face: &'static Resource,
-        input: &mut Input,
+        downloads: &mut Downloads,
         fonts: &mut Fonts,
         at: usize,
-    ) -> Result<usize> {
+    ) -> Result<Option<usize>> {
         if let Some(&id) = self.faces.get(face.path) {
-            return Ok(id);
+            return Ok(Some(id));
         }
-        let (path, bytes) = face.load(&PACKAGE).map_err(|e| Error::new(at, e))?;
-        input.track_file(path.clone());
-        let id = fonts.load(path, 0, Some(&bytes), at)?;
+        let Some(bytes) = downloads
+            .get(&PACKAGE, face)
+            .map_err(|e| Error::new(at, e))?
+        else {
+            return Ok(None);
+        };
+        let id = fonts.load(
+            format!("{}/{}", PACKAGE.name, face.path).into(),
+            0,
+            Some(bytes),
+            at,
+        )?;
         self.faces.insert(face.path, id);
-        Ok(id)
+        Ok(Some(id))
     }
 
     pub fn is_icon_font(&self, id: usize) -> bool {
@@ -126,11 +135,11 @@ impl FontAwesome {
     pub fn render(
         &mut self,
         request: IconRequest,
-        input: &mut Input,
+        downloads: &mut Downloads,
         fonts: &mut Fonts,
         style: Style,
         at: usize,
-    ) -> Result<MathBox> {
+    ) -> Result<Glyph> {
         if !matches!(
             request.variant.as_str(),
             "" | "solid" | "regular" | "brands"
@@ -141,10 +150,14 @@ impl FontAwesome {
             ));
         }
         if self.map.is_none() {
-            let (path, bytes) = MAPPING.load(&PACKAGE).map_err(|e| Error::new(at, e))?;
-            input.track_file(path);
+            let Some(bytes) = downloads
+                .get(&PACKAGE, &MAPPING)
+                .map_err(|e| Error::new(at, e))?
+            else {
+                return Ok(Glyph::new('?', style));
+            };
             self.map = Some(
-                Mapping::parse(&bytes)
+                Mapping::parse(bytes)
                     .ok_or_else(|| Error::new(at, "invalid fontawesome5 icon mapping"))?,
             );
         }
@@ -168,10 +181,18 @@ impl FontAwesome {
         } else {
             &SOLID
         };
-        let mut id = self.font(face, input, fonts, at)?;
+        let Some(mut id) = self.font(face, downloads, fonts, at)? else {
+            return Ok(Glyph::new('?', style));
+        };
         if !brand && request.variant == "regular" && !fonts.has_glyph(id, code) {
-            id = self.font(&SOLID, input, fonts, at)?;
+            let Some(solid) = self.font(&SOLID, downloads, fonts, at)? else {
+                return Ok(Glyph::new('?', style));
+            };
+            id = solid;
         }
-        fonts.shape(id, code.to_string(), style, at)
+        Ok(Glyph::formula(
+            fonts.shape(id, code.to_string(), style, at)?,
+            style,
+        ))
     }
 }

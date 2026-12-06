@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Removed the bundled CV icon artwork. The compiler resolves Font Awesome 5 commands from the declared package, downloads and verifies the required fonts on first use, and caches them for offline builds.
+- Removed the bundled CV icon artwork. The compiler resolves Font Awesome 5 commands from the declared package and downloads the required resources once per compilation. When a resource is unreachable, it emits a warning and renders a question mark in place of each affected icon.
 
 - Added local class inheritance and option forwarding, parameterized definitions, integer conditionals and custom environments. Added page references, dedicated float pages, piecewise equations and PDF document properties.
 - Added selectable static OpenType text fonts, contextual shaping and searchable embedded subsets. Bundled Latin Modern text renders common ligatures.

@@ -134,13 +134,18 @@ pub(super) fn directory_rows(
         let mut title = Vec::new();
         let mut fonts = a.fonts.borrow_mut();
         let face = fonts.for_style(title_style);
+        // A substituted icon stays printable even if the selected OpenType face
+        // has no question mark. Keep it outside the shaped runs in this entry.
+        let use_standard_question =
+            entry.title.contains('?') && face.is_some_and(|id| !fonts.has_glyph(id, '?'));
+        let ordinary_text = |c| c != ' ' && !(use_standard_question && c == '?');
         let mut icons = entry.icon_faces.iter().copied().peekable();
         let mut chars = entry.title.char_indices().peekable();
         while let Some((pos, c)) = chars.next() {
             let icon = icons.next_if(|(offset, _)| *offset == pos);
             let id = if let Some((_, id)) = icon {
                 Some(id)
-            } else if c == ' ' {
+            } else if !ordinary_text(c) {
                 title.push(Glyph::new(c, title_style));
                 continue;
             } else {
@@ -151,7 +156,7 @@ pub(super) fn directory_rows(
                 // A package icon is one glyph, even when it touches ordinary text.
                 if icon.is_none() {
                     while let Some((next, c)) = chars.next_if(|(i, ch)| {
-                        *ch != ' ' && !icons.peek().is_some_and(|(offset, _)| offset == i)
+                        ordinary_text(*ch) && !icons.peek().is_some_and(|(offset, _)| offset == i)
                     }) {
                         end = next + c.len_utf8();
                     }

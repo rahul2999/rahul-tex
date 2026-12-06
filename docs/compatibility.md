@@ -1,6 +1,6 @@
 # Document compatibility
 
-Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It implements selected commands in Rust and ships the standard text fonts and caches optional package fonts on first use.
+Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It implements selected commands in Rust and ships the standard text fonts and downloads optional icon fonts for the current compilation.
 
 ## Backward compatibility
 
@@ -134,13 +134,9 @@ Declare `fontawesome5` in the source or load it through another package with `\R
 
 The package supplies solid, regular and brand icons. A star selects the alternate glyph where the package defines one, for example `\faMapMarker*`. An unused package declaration makes no network request. A project-local `fontawesome5.sty` takes precedence under the usual package lookup rules.
 
-Both commands verify downloaded resources against pinned SHA-256 digests. Files are shared across projects under `rahul-tex/packages/fontawesome5/5.15.4` in the user's cache directory (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, and `%LOCALAPPDATA%` on Windows).
+Each invocation keeps the verified mapping and font bytes in memory for its own layout passes. If a download is unavailable, both commands finish processing the document with a `?` in place of each affected icon. A warning appears on standard error and in the VS Code output log. Surrounding text and hyperlinks are preserved. Build again with a connection to restore the icons.
 
-| Environment variable | Effect |
-| --- | --- |
-| `RAHUL_TEX_CACHE_DIR` | Use this absolute directory as the Rahul TeX cache root. |
-| `RAHUL_TEX_OFFLINE=1` | Use only cached or installed package resources. A missing icon resource produces a source diagnostic. |
-| `RAHUL_TEX_PACKAGE_DIR` | Read from an explicitly installed package tree. Point this at the parent of `fontawesome5/` containing `fontawesome5/tex/fontawesome5-mapping.def` and the original font files under `fontawesome5/opentype/`. This user-managed override bypasses downloads and the pinned cache. |
+Downloaded bytes must match the pinned size and SHA-256 digest. An integrity failure or an unknown name in a successfully downloaded mapping still produces a source error and preserves the last successful PDF.
 
 Automatic resource downloads currently cover `fontawesome5`. Other packages continue to use built-in support or project-local style files.
 

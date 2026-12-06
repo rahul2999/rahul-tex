@@ -12,11 +12,11 @@ Additional synthetic cases exercise report lists and footnotes, two-column confe
 
 Tests cover local class inheritance, scoped and delimited macro parameters, conditional branches, custom environments, piecewise equations, page references and float pages. Original TrueType and CFF fixtures verify contextual glyph selection, ligature widths, embedded subsets and Unicode text mappings. The scale benchmark checks the ordered content, margins and paper size on every requested page.
 
-The icon tests use an original miniature font and a synthetic package map to check package loading, metrics, alternate glyphs, links and contents entries offline. Separate cache tests cover cold and warm reads, corruption, failed downloads and recovery.
+The icon tests inject package responses in memory. They check glyph metrics against the original miniature font, disconnected builds, per-face failures, links, contents entries and recovery on the next build. The suite runs without network access.
 
 ## PDF layout tests
 
-Run `cargo test --locked --offline --test build layout::` for the PDF layout suite. Pass a narrower name such as `layout::specimens::tables::tabular` to run a single family of tests. Every specimen goes through the CLI as both `.tex` and `.rv`. The two builds must produce identical bytes. The test runner needs only the vendored Rust dependencies.
+Run `cargo test --locked --offline --test build layout::` for the PDF layout suite. Pass a narrower name such as `layout::specimens::tables::tabular` to run a single family of tests. The layout specimens exercise both `.tex` and `.rv`. For package icon specimens, run `cargo test --locked --offline --bin rahul-tex package_icon_tests` to exercise the same compiler with controlled download responses. The two builds must produce identical bytes. The test runner needs only the vendored Rust dependencies.
 
 - The [geometry assertions](layout/mod.rs) compute expected positions from paper sizes, margins, TeX units, font metrics and line spacing. They also check font scope, wrapping, alignment, heading placement, reading order, page boundaries, footnote reservation and repeated table headers. Long synthetic documents exercise the same rules across page breaks and changes of geometry.
 - The [element specimens](layout/specimens) isolate a command, environment or document feature. The [expected records](fixtures/layout) describe physical pages, text runs, baselines, font names and sizes, word spacing, paths, image transforms, link rectangles and destinations. Coordinates use PDF points from the lower-left corner. Text positions are recorded to two decimal places. Identical records across distinct source cases are expected when commands are aliases.
