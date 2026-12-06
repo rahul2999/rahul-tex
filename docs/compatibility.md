@@ -126,7 +126,7 @@ The catalogue identifies available files. Actual rendering depends on the compil
 | `booktabs` | Use `\toprule`, `\midrule`, `\bottomrule` or `\addlinespace` in block `tabular` environments. `\cmidrule(lr){2-3}` draws a trimmed rule across columns 2 and 3. Adjacent rules share a baseline. |
 | `amsmath` | `\DeclareMathOperator{\rank}{rank}` declares an upright operator. Use `\operatorname{dim}` inline or `\text{for both stations}` for words and spaces within a formula. |
 
-Input files must resolve inside the project directory. Per build, the compiler permits up to 4 MiB of included text, 4,095 file inclusions and 64 active source files including the main document. Nest chapters with `\input` inside `\include`.
+Input files must resolve inside the project directory. The main document can contain up to 16 MiB. Per build, the compiler permits up to 4 MiB of included text, 4,095 file inclusions and 64 active source files including the main document. Nest chapters with `\input` inside `\include`.
 
 For an image, load `graphicx` and put `\includegraphics[width=0.5\linewidth]{parts/signal.png}` in its own paragraph. A static PNG can use grayscale, RGB, a palette or an alpha channel. Samples are normalized to eight bits per component. Each file and its decoded pixels must fit within 32 MiB each, with a 64 MiB image budget per build. PNGs charge the size of their stored color and alpha streams after compression. Widths, heights and path resolution also work inside centered blocks. A document can ship its images alongside its sources.
 

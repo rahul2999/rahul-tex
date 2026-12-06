@@ -4,7 +4,7 @@ Pushing a version tag starts the [release workflow](../.github/workflows/release
 
 ## Try the workflow without a tag
 
-Open **Actions → Release → Run workflow** and choose the branch to test. The manual run exercises the same build, packaging, desktop preview tests and checksum checks. Download `release-bundle` from the workflow run to inspect the files. A dry run can use the development version and the Unreleased changelog.
+Open **Actions → Release → Run workflow** and choose the branch to test. The manual run exercises the same build, packaging, desktop preview tests and checksum checks. Download `release-bundle` from the workflow run to inspect the files. A dry run of a stable CLI version checks the dated changelog and includes those notes in the workflow bundle. A development version can use the Unreleased changelog.
 
 ## Prepare and tag a release
 

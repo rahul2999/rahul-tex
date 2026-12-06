@@ -1,14 +1,14 @@
 //! Embed the shaped glyph IDs as a searchable Identity-H CID font.
 use super::stream_object;
 use crate::fonts::opentype::Font;
-use rustybuzz::ttf_parser as ttf;
+use harfrust::GlyphId;
 use std::fmt::Write;
 
 pub fn embed(objects: &mut Vec<Vec<u8>>, font: &Font) -> Result<usize, String> {
-    let face = ttf::Face::parse(&font.data, font.index).map_err(|_| "invalid selected font")?;
+    let face = &font.shaping;
     let subset = subsetter::subset(&font.data, font.index, &font.glyphs)
         .map_err(|e| format!("could not subset {}: {e}", font.name))?;
-    let cff = face.tables().cff.is_some();
+    let cff = face.tables().cff_data().is_some();
     let attrs = if cff {
         " /Subtype /OpenType".to_string()
     } else {
@@ -28,24 +28,25 @@ pub fn embed(objects: &mut Vec<Vec<u8>>, font: &Font) -> Result<usize, String> {
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
         .collect();
     let name = format!("{tag}+{safe_name}");
-    let units = |n: i32| (f64::from(n) * 1000. / f64::from(face.units_per_em())).round() as i32;
-    let bb = face.global_bounding_box();
+    // PDF descriptors and CID widths use a 1000-unit em for every embedded face.
+    let metrics = face.metrics().scaled_f32(1000.);
+    let glyphs = face.glyph_metrics().scaled_f32(1000.);
+    let bb = metrics.bounds();
+    let line = metrics.h_line().ok_or("font lacks horizontal metrics")?;
+    let cap_height = metrics.cap_height().unwrap_or(line.ascender);
+    let italic_angle = face
+        .style_metrics()
+        .italic_angle
+        .map_or(0., |angle| angle.to_f64());
     let file = if cff { "FontFile3" } else { "FontFile2" };
     objects.push(format!("<< /Type /FontDescriptor /FontName /{name} /Flags 4 /FontBBox [{} {} {} {}] /Ascent {} /Descent {} /CapHeight {} /ItalicAngle {} /StemV 80 /{file} {program} 0 R >>",
-        units(bb.x_min.into()), units(bb.y_min.into()), units(bb.x_max.into()), units(bb.y_max.into()),
-        units(face.ascender().into()), units(face.descender().into()), units(face.capital_height().unwrap_or(face.ascender()).into()),face.italic_angle()).into_bytes());
+        bb.x_min.round(), bb.y_min.round(), bb.x_max.round(), bb.y_max.round(),
+        line.ascender.round(), line.descender.round(), cap_height.round(), italic_angle).into_bytes());
     let descriptor = objects.len();
     let widths: Vec<_> = font
         .glyphs
         .remapped_gids()
-        .map(|gid| {
-            units(
-                face.glyph_hor_advance(ttf::GlyphId(gid))
-                    .unwrap_or(0)
-                    .into(),
-            )
-            .to_string()
-        })
+        .map(|gid| (glyphs.h_advance(GlyphId::new(gid.into())).round() as i32).to_string())
         .collect();
     let kind = if cff { "CIDFontType0" } else { "CIDFontType2" };
     let identity = if cff { "" } else { "/CIDToGIDMap /Identity" };

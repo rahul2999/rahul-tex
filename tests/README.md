@@ -31,11 +31,13 @@ Run `cargo test --locked --test build layout::` for the PDF layout suite. Pass a
 | Build from a different working directory or with a shared project root | Relative chapters, bibliography files and graphics resolve under the selected project. |
 | Introduce an error after a successful build | The command exits nonzero, reports the source location when available and preserves the last PDF. |
 | Run `check --json` and `build --json` | Both commands emit the documented result. Only a successful build writes a PDF. |
+| Reuse a graphic across repeated page-reference layout passes | One decode per compilation. Both commands list the graphic once in their JSON inputs, and the next build reads any updated bytes. |
+| Build or check a 16 MiB entry file, then add one byte | The boundary is accepted and the larger input produces a diagnostic while preserving the last PDF. |
 | Pass invalid arguments | The command prints usage on standard error and exits with code 2. |
 
 ## VS Code extension
 
-Run `npm test` in `editors/vscode` for dependency-free lint and path tests. Build the CLI in release mode, then run `node test/desktop.cjs "<VS Code desktop executable>" "<absolute path to rahul-tex>"` from that directory. On macOS the desktop executable is `/Applications/Visual Studio Code.app/Contents/MacOS/Code`. The runner creates its own workspace and profile, opens a temporary window, and removes its files on exit. Supply an unpacked extension directory as a third argument to exercise the packaged runtime. Desktop integration covers language recognition, real compiler diagnostics, side-by-side PDF tabs, saving edits, failed builds and preview recovery. It also exercises automatic builds for two open PDFs that share an input, closing a preview, canceling a running check and building again.
+Run `npm test` in `editors/vscode` for dependency-free lint and path tests. Build the CLI in release mode, then run `node test/desktop.cjs "<VS Code desktop executable>" "<absolute path to rahul-tex>"` from that directory. On macOS the desktop executable is `/Applications/Visual Studio Code.app/Contents/MacOS/Code`. The runner creates its own workspace and profile, opens a temporary window, and removes its files on exit. Supply an unpacked extension directory as a third argument to exercise the packaged runtime. Desktop integration covers language recognition, real compiler diagnostics, side-by-side PDF tabs, saving edits, failed builds and preview recovery. It also exercises automatic builds for two open PDFs that share an input, editing, replacing and deleting graphics, sharing a save build with a manual request, closing a preview, canceling a running check and building again. The macOS compiler CI job runs the packaged desktop tests for every pull request. The release rehearsal repeats them on each supported platform.
 
 | Scenario | Expected result |
 | --- | --- |

@@ -25,7 +25,7 @@ exports.run = async () => {
   const main = Uri.file(path.join(edition, 'survey.rv'));
   const child = Uri.file(path.join(root, 'chapter.tex'));
   const pdf = path.join(edition, 'survey.pdf');
-  const tex = '\\documentclass{article}\n\\begin{document}\\input{chapter}\\end{document}';
+  const tex = '\\documentclass{article}\\usepackage{graphicx}\n\\begin{document}\\input{chapter}\\end{document}';
   await fs.writeFile(main.fsPath, tex);
   await fs.writeFile(child.fsPath, 'Clear skies.');
   const settings = workspace.getConfiguration('rahulTex', main);
@@ -151,6 +151,74 @@ exports.run = async () => {
   assert.ok(path.isAbsolute(paths[0]) && (await fs.stat(paths[0])).isDirectory());
   assert.equal(paths[0], paths[1]);
 
+  // Hold a real save build open while a manual request arrives. The invocation
+  // count distinguishes joining the active build from waiting and starting another.
+  const gate = path.join(root, 'hold-build');
+  const launches = path.join(root, 'build-launches');
+  await fs.writeFile(path.join(root, 'build'), [
+    "const fs = require('node:fs');",
+    "fs.appendFileSync('build-launches', 'build\\n');",
+    "function run() {",
+    "  if (fs.existsSync('hold-build')) return setTimeout(run, 25);",
+    "  process.exitCode = require('node:child_process').spawnSync(process.env.RAHUL_TEX_HOST_TEST_CLI, ['build', ...process.argv.slice(2)], {stdio:'inherit'}).status ?? 1;",
+    "}",
+    "run();"
+  ].join('\n'));
+  const count = async () => (await fs.readFile(launches, 'utf8').catch(() => '')).split('\n').length - 1;
+  const waitForCount = n => until(async () => (await count()) >= n, 'build invocation ' + n);
+  await fs.writeFile(gate, '');
+  await window.showTextDocument(chapter, vscode.ViewColumn.One);
+  await changeChapter('A save and a manual preview.');
+  await waitForCount(1);
+  const joined = commands.executeCommand('rahulTex.buildPreview', main);
+  // Let the extension host process the command while the compiler is paused.
+  await new Promise(resolve => setTimeout(resolve, 200));
+  await fs.unlink(gate);
+  await joined;
+  assert.equal(await count(), 1);
+  assert.equal(previewTabs().length, 1);
+
+  const svg = path.join(root, 'map.svg');
+  const drawing = color => '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="12"><rect width="16" height="12" fill="' + color + '"/></svg>';
+  await fs.writeFile(svg, drawing('red'));
+  const withGraphic = 'Updated revision.\\par\\includegraphics{map.svg}';
+  await fs.writeFile(gate, '');
+  await changeChapter('Earlier revision.');
+  await waitForCount(2);
+  await changeChapter(withGraphic);
+  const nextRevision = commands.executeCommand('rahulTex.buildPreview', main);
+  await fs.unlink(gate);
+  await nextRevision;
+  assert.equal(await count(), 3);
+  assert.equal(languages.getDiagnostics(child).length, 0);
+
+  // Compare preview bytes with a clean build after an external asset change.
+  await fs.writeFile(path.join(expectedDir, 'chapter.tex'), withGraphic);
+  await fs.writeFile(path.join(expectedDir, 'map.svg'), drawing('blue'));
+  execFileSync(process.env.RAHUL_TEX_HOST_TEST_CLI, ['build', 'main.tex'], { cwd: expectedDir });
+  const blue = await fs.readFile(path.join(expectedDir, 'main.pdf'));
+  assert.ok(!blue.equals(await fs.readFile(pdf)));
+  await fs.writeFile(svg, drawing('blue'));
+  await until(async () => blue.equals(await fs.readFile(pdf)), 'external SVG edit to refresh the open PDF');
+  assert.equal(await count(), 4);
+  const svgDoc = await workspace.openTextDocument(Uri.file(svg));
+  const svgEditor = await window.showTextDocument(svgDoc, vscode.ViewColumn.One);
+  await svgEditor.edit(e => e.replace(svgDoc.lineAt(0).range, drawing('green')));
+  assert.ok(await svgDoc.save());
+  await until(async () => !blue.equals(await fs.readFile(pdf)), 'saving a tracked SVG in the editor');
+  const green = await fs.readFile(pdf);
+  assert.deepEqual(await fs.readFile(secondPdf), good);
+  await fs.writeFile(path.join(root, 'unrelated.svg'), drawing('green'));
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal(await count(), 5);
+
+  await fs.unlink(svg);
+  await until(() => languages.getDiagnostics(child).some(d => d.source === 'Rahul TeX'), 'removed graphic diagnostic');
+  assert.deepEqual(await fs.readFile(pdf), green);
+  await fs.writeFile(svg, drawing('red'));
+  await until(async () => !green.equals(await fs.readFile(pdf)) && languages.getDiagnostics(child).length === 0,
+    'preview recovery after replacing the graphic');
+
   // A slow executable lets the real command be canceled deterministically on every OS.
   await fs.writeFile(path.join(root, 'check'), "require('node:fs').writeFileSync('started', ''); setTimeout(() => {}, 15000);");
   await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_NODE, vscode.ConfigurationTarget.Global);
@@ -163,5 +231,5 @@ exports.run = async () => {
   await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_CLI, vscode.ConfigurationTarget.Global);
   await commands.executeCommand('rahulTex.buildPreview', main);
   assert.equal(previewTabs().length, 1);
-  console.log('PASS: manual commands, live diagnostics, shared-input save builds, preview focus, cancellation and recovery');
+  console.log('PASS: diagnostics, shared inputs, graphic edits, overlapping builds, preview focus, cancellation and recovery');
 };

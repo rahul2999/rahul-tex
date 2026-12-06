@@ -1,6 +1,6 @@
 [package]
 name = "rahul-tex"
-version = "0.1.0-dev"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.100.1"
 license = "MIT"
@@ -13,10 +13,11 @@ lzma-rust2 = { version = "0.26.0", default-features = false, features = ["std", 
 tar = { version = "0.4.46", default-features = false }
 minreq = { version = "3.0.0", features = ["https-native-tls"] }
 sha2 = "0.11.3"
-rustybuzz = "0.20.1"
+harfrust = "0.16.2"
+read-fonts = "0.47.0"
 subsetter = { version = "0.2.6", default-features = false }
 unicode-bidi = "0.3.18"
-fontdb = { version = "0.23.0", default-features = false, features = ["fs"] }
+fontdb = { version = "0.24.0", default-features = false, features = ["fs"] }
 hayro-syntax = { version = "0.9.0", default-features = false }
 roxmltree = "0.20.0"
 svgtypes = "0.15.3"

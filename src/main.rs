@@ -25,7 +25,7 @@ use diagnostic::Diagnostic;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -54,6 +54,23 @@ fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     ))
 }
 
+const ENTRY_LIMIT: usize = 16 * 1024 * 1024;
+
+fn read_entry(path: &Path) -> io::Result<Vec<u8>> {
+    let file = fs::File::open(path)?;
+    let too_large = || io::Error::new(io::ErrorKind::InvalidData, "main document exceeds 16 MiB");
+    let size = file.metadata()?.len();
+    if size > ENTRY_LIMIT as u64 {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(ENTRY_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > ENTRY_LIMIT {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
 fn compile(
     options: &Options,
     write_pdf: bool,
@@ -75,14 +92,15 @@ fn compile(
     let (source_dir, root) =
         input::project_dirs(path, options.root).map_err(|e| Diagnostic::file("input", path, e))?;
     version::check_project(&source_dir, options.root.map(|_| root.as_path()), inputs)?;
-    let source = fs::read(path).map_err(|e| Diagnostic::file("input", path, e))?;
+    let source = read_entry(path).map_err(|e| Diagnostic::file("input", path, e))?;
     let mut previous = std::collections::BTreeMap::new();
     let mut pass = 0;
     let mut input = input::Input::new(path, source, source_dir, root)
         .map_err(|e| Diagnostic::file("input", path, e))?;
+    let mut images = graphics::Images::default();
     let (article, pages) = loop {
         pass += 1;
-        let parsed = parser::parse(&mut input, previous, downloads);
+        let parsed = parser::parse(&mut input, previous, downloads, images);
         if options.json {
             inputs.extend(input.source_files().map(Path::to_owned));
             inputs.sort_unstable();
@@ -119,6 +137,7 @@ fn compile(
             ));
         }
         previous = next;
+        images = article.images;
         input.rewind();
     };
     if !write_pdf {

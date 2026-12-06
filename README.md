@@ -6,7 +6,7 @@ Read the [documentation](https://rahul2999.github.io/rahul-tex/) or follow the [
 
 ## Build and run
 
-Rahul TeX is in development. Build the CLI from source using Git and rustup. Linux builds also require pkg-config and OpenSSL development headers. Run these commands in a terminal.
+The first binary release is in preparation. The [installation guide](docs/guides/installation.md) explains how to select a CLI archive, verify its checksum and install the accompanying VSIX when published. To try the CLI today, build from source using Git and rustup. Linux builds also require pkg-config and OpenSSL development headers. Run these commands in a terminal.
 
 ```sh
 git clone https://github.com/rahul2999/rahul-tex.git

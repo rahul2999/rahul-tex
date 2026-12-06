@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-06
+
+- Open PDF previews refresh when an included graphic or project font changes on disk. A manual preview shares a running save build for the same revision.
+- The compiler reuses decoded graphics across page-reference layout passes, reports graphics in JSON dependencies and checks the 16 MiB entry-file limit before tokenizing.
+- Updated the OpenType shaping and font-reading libraries for searchable text, ligatures and bidirectional runs.
+
 - VS Code checks and preview rebuilds reuse verified package downloads for the current editor session. Each build still reads the current document and its project inputs.
 - Added ordered CTAN registries for packages and icons. Set them with repeated `--registry` flags, `RAHUL_TEX_REGISTRIES`, or the VS Code `rahulTex.registries` setting. The default lookup can retrieve pinned style revisions from frozen archives.
 - Added on-demand downloads for package styles from the frozen TeX Live 2025 final catalogue. Build and check prefer project-local and built-in packages and verify downloaded archives before reading their sources.

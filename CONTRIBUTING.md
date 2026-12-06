@@ -43,4 +43,4 @@ Target `main` and use a short title that can serve as the squash commit message.
 
 When changing released behavior, include a regression test that uses the document, command or editor setting as an existing user would. Keep that case passing with its original expectations. Cover any new opt-in behavior separately. [Backward compatibility policy](docs/compatibility.md#backward-compatibility)
 
-Maintainers squash-merge reviewed changes after checks pass. GitHub deletes the merged feature branch. AI coding agents should also follow the [repository instructions](AGENTS.md).
+GitHub requires the branch to be up to date with main and all five checks to pass before merging. These are the Ubuntu, macOS and Windows compiler jobs, **Editor, benchmark and release tools**, and **Build documentation**. Maintainers squash-merge reviewed changes. GitHub deletes the merged feature branch. AI coding agents should also follow the [repository instructions](AGENTS.md).
