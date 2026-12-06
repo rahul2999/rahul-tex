@@ -26,6 +26,8 @@ Set `rahulTex.registries` in **User Settings (JSON)** to select the CTAN mirrors
 
 The CLI tries the listed roots in order and uses the first verified copy. An empty array inherits `RAHUL_TEX_REGISTRIES` from the extension host, then the CLI defaults. A nonempty array replaces both. [CLI registry reference](../../docs/reference/cli.md#package-registries)
 
+The first check or build downloads the package files the document needs. Later checks and builds in the same VS Code window reuse those files after verifying their checksums. Editing text still rebuilds the PDF from the current sources. A different registry list uses a separate cache. Failed downloads are retried on the next compilation. The extension removes its temporary package cache when it shuts down normally.
+
 ## Refresh a preview on save
 
 Open a PDF with **Rahul TeX: Build and Preview**, then enable **Rahul Tex: Rebuild Preview On Save** in Settings for the workspace. You can also add this to the workspace settings file.

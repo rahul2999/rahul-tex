@@ -260,3 +260,38 @@ fn defaults_use_retained_snapshot_when_ctan_moves_on() {
     ));
     assert_eq!(attempts, expected);
 }
+
+#[test]
+fn checks_and_builds_can_reuse_a_verified_archive_without_retrying_mirrors() {
+    let temp = tempfile::tempdir().unwrap();
+    let archive = fixture_archive();
+    let settings = || {
+        let mut settings = Registries::default();
+        settings.set_cache_directory(temp.path());
+        settings
+    };
+    let first = archive
+        .fetch_with(SOURCE_LIMIT, &settings(), |url, _| {
+            if url.ends_with("/example.tar.xz") {
+                Ok(FIXTURE.to_vec())
+            } else {
+                Err("HTTP 404".into())
+            }
+        })
+        .unwrap();
+    let warm = archive
+        .fetch_with(SOURCE_LIMIT, &settings(), |_, _| panic!("repeat download"))
+        .unwrap();
+    assert_eq!(warm, first);
+    assert!(archive
+        .fetch_with(1, &settings(), |_, _| panic!("repeat download"))
+        .is_err());
+    let mut skipped = Registries::default();
+    skipped.set_cache_directory(&temp.path().join("missing-parent"));
+    assert_eq!(
+        archive
+            .fetch_with(SOURCE_LIMIT, &skipped, |_, _| Ok(FIXTURE.to_vec()))
+            .unwrap(),
+        first
+    );
+}

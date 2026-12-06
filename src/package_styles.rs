@@ -148,10 +148,19 @@ impl Archive {
         if self.size > ARCHIVE_LIMIT {
             return Err("compressed package archive exceeds 4 MiB".into());
         }
+        if let Some(bytes) = registries
+            .cache
+            .read_verified(self.checksum, self.size, |bytes| self.verify(bytes))
+        {
+            return unpack(&bytes, budget);
+        }
         let mut failures = Vec::new();
         for url in registries.archive_urls(self.name, self.revision, &registry().snapshots) {
             let reason = match request(&url, self.size) {
-                Ok(bytes) if self.verify(&bytes) => return unpack(&bytes, budget),
+                Ok(bytes) if self.verify(&bytes) => {
+                    registries.cache.store(self.checksum, &bytes);
+                    return unpack(&bytes, budget);
+                }
                 Ok(_) => "package size or SHA-512 mismatch".into(),
                 Err(e) => e,
             };

@@ -2,6 +2,7 @@
 
 const vscode = require('vscode');
 const path = require('node:path');
+const os = require('node:os');
 const fs = require('node:fs/promises');
 const { scan, MAX_CHARS } = require('./lint');
 const { within, workspacePath, characterOffset, runCompiler, CliSetupError, isVersionPin } = require('./compiler');
@@ -11,6 +12,19 @@ const inputFile = name => isVersionPin(name) || /\.(tex|rv|sty|cls|bib|bst)$/i.t
 const config = uri => vscode.workspace.getConfiguration('rahulTex', uri);
 const folderOf = uri => vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
 const debounceMs = 180;
+
+let sessionCache;
+
+function packageCache() {
+  sessionCache ??= fs.mkdtemp(path.join(os.tmpdir(), 'rahul-tex-packages-')).catch(() => undefined);
+  return sessionCache;
+}
+
+async function deactivate() {
+  const directory = await sessionCache;
+  sessionCache = undefined;
+  if (directory) await fs.rm(directory, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+}
 
 function activate(context) {
   const { workspace, window, languages, commands, Uri } = vscode;
@@ -277,7 +291,7 @@ function activate(context) {
       state.canonicalRoot ??= await fs.realpath(state.root);
       const uri = Uri.file(main);
       const settings = config(uri);
-      const result = await runCompiler(kind, main, state.workspaceRoot, settings.get('executablePath'), signal, settings.get('registries'));
+      const result = await runCompiler(kind, main, state.workspaceRoot, settings.get('executablePath'), signal, settings.get('registries'), await packageCache());
       if (signal.aborted) return;
       const inputs = result.inputs.map(file => workspacePath(state, file)).filter(Boolean);
       if (result.ok) state.inputs = new Set([main, ...inputs]);
@@ -411,4 +425,4 @@ function activate(context) {
   workspace.textDocuments.forEach(liveLint);
 }
 
-module.exports = { activate };
+module.exports = { activate, deactivate };

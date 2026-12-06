@@ -109,7 +109,7 @@ Research \amp{} Development: $1 \lt 2$.
 
 Each compilation requests the pinned bundle revision from CTAN over HTTPS, checks its size and SHA-512 digest, and reuses the verified bundle across layout passes. With the default settings, a frozen copy supplies revisions that CTAN mirrors have retired. You can choose the registries and their lookup order for styles and icons. [Registry configuration](reference/cli.md#package-registries)
 
-Package options, nested dependencies and repeated requests follow the same rules as local styles. A downloaded style can use braced `\input` to read adjacent `.tex`, `.def`, `.cfg` and `.sty` files from its own bundle. Entries stay in memory until the command exits. Use a project-local style and its dependencies when a document needs to build offline.
+Package options, nested dependencies and repeated requests follow the same rules as local styles. A downloaded style can use braced `\input` to read adjacent `.tex`, `.def`, `.cfg` and `.sty` files from its own bundle. Standalone commands keep downloaded entries in memory for one invocation. VS Code can also reuse verified downloads across commands in the same editor session. Use a project-local style and its dependencies when a document needs to build offline.
 
 The catalogue identifies available files. Actual rendering depends on the compiler’s support for the commands they use. A style declaring a minimum LaTeX2e format date can request up to 2025-11-01, the kernel date in this snapshot. A missing required package, a failed verification or an unsupported command produces a diagnostic and preserves the previous PDF. Errors in downloaded code identify the package file and line and point the editor to the requesting declaration. Bare package names are eligible for download. Explicit paths such as `parts/survey-math` resolve within the project.
 
@@ -152,7 +152,7 @@ Declare `fontawesome5` in the source or load it through another package with `\R
 
 The package supplies solid, regular and brand icons. A star selects the alternate glyph where the package defines one, for example `\faMapMarker*`. An unused package declaration makes no network request. A project-local `fontawesome5.sty` takes precedence under the usual package lookup rules.
 
-Each invocation keeps the verified mapping and font bytes in memory for its own layout passes. If a download is unavailable, both commands finish processing the document with a `?` in place of each affected icon. A warning appears on standard error and in the VS Code output log. Surrounding text and hyperlinks are preserved. Build again with a connection to restore the icons.
+Each invocation keeps the verified mapping and font bytes in memory for its own layout passes. In VS Code, a later build can read those same pinned bytes from the editor session’s temporary cache. If a download is unavailable, both commands finish processing the document with a `?` in place of each affected icon. A warning appears on standard error and in the VS Code output log. Surrounding text and hyperlinks are preserved. Build again with a connection to restore the icons.
 
 Downloaded bytes must match the pinned size and SHA-256 digest. An integrity failure or an unknown name in a successfully downloaded mapping still produces a source error and preserves the last successful PDF.
 

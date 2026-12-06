@@ -134,6 +134,23 @@ exports.run = async () => {
   await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_CLI, vscode.ConfigurationTarget.Global);
   await commands.executeCommand('rahulTex.check');
   assert.equal(languages.getDiagnostics(main).length, 0);
+  // Record the environment seen by separate CLI processes during a check and a build.
+  const recordCache = [
+    "const fs = require('node:fs'), path = require('node:path');",
+    "fs.appendFileSync('cache-paths', JSON.stringify(process.env.RAHUL_TEX_SESSION_CACHE) + '\\n');",
+    "const kind = path.basename(process.argv[1]);",
+    "const { status } = require('node:child_process').spawnSync(process.env.RAHUL_TEX_HOST_TEST_CLI, [kind, ...process.argv.slice(2)], { stdio: 'inherit' });",
+    "process.exitCode = status ?? 1;"
+  ].join('\n');
+  for (const kind of ['check', 'build']) await fs.writeFile(path.join(root, kind), recordCache);
+  await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_NODE, vscode.ConfigurationTarget.Global);
+  await commands.executeCommand('rahulTex.check', main);
+  await commands.executeCommand('rahulTex.buildPreview', main);
+  const paths = (await fs.readFile(path.join(root, 'cache-paths'), 'utf8')).trim().split('\n').map(value => JSON.parse(value));
+  assert.equal(paths.length, 2);
+  assert.ok(path.isAbsolute(paths[0]) && (await fs.stat(paths[0])).isDirectory());
+  assert.equal(paths[0], paths[1]);
+
   // A slow executable lets the real command be canceled deterministically on every OS.
   await fs.writeFile(path.join(root, 'check'), "require('node:fs').writeFileSync('started', ''); setTimeout(() => {}, 15000);");
   await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_NODE, vscode.ConfigurationTarget.Global);
