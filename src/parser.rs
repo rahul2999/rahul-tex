@@ -70,6 +70,7 @@ impl Parser<'_> {
         }
         let id = self.article.directory.len();
         self.article.directory.push(crate::layout::contents::Entry {
+            icon_faces: Vec::new(),
             kind: crate::layout::contents::Kind::Label,
             physical: 0,
             link: None,
@@ -242,6 +243,7 @@ impl Parser<'_> {
             None
         };
         self.article.directory.push(crate::layout::contents::Entry {
+            icon_faces: Vec::new(),
             kind,
             number,
             level,
@@ -1435,15 +1437,6 @@ impl Parser<'_> {
                     let link_style = self.link_style(uri, style, t.at)?;
                     self.group(flow, link_style, depth)?;
                 }
-                "\\faGlobe" | "\\faEnvelope" | "\\faPhone" | "\\faLinkedinIn" => {
-                    let c = match self.input.text(t) {
-                        "\\faGlobe" => '🌐',
-                        "\\faEnvelope" => '✉',
-                        "\\faPhone" => '☎',
-                        _ => 'ⓘ',
-                    };
-                    flow.text.push(Glyph::new(c, style));
-                }
                 "\\[" => flow.block(Block::Display(self.math(
                     "\\]",
                     Style {
@@ -1655,6 +1648,19 @@ impl Parser<'_> {
                     flow.block(Block::Item(label, style.color));
                 }
                 s if self.macros.contains_key(s) => self.macros[s].expand(self.input, t.at)?,
+                command
+                    if self.article.icons.is_some() && crate::icons::is_icon_command(command) =>
+                {
+                    let request = crate::icons::IconRequest::parse(command.to_owned(), self.input)?;
+                    let icon = self.article.icons.as_mut().unwrap().render(
+                        request,
+                        self.input,
+                        self.article.fonts.get_mut(),
+                        style,
+                        t.at,
+                    )?;
+                    flow.text.push(Glyph::formula(icon, style));
+                }
                 "\\%" | "\\$" | "\\#" | "\\&" | "\\_" | "\\{" | "\\}" => flow
                     .text
                     .push(Glyph::new(self.input.text(t).as_bytes()[1] as char, style)),

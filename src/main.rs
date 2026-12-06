@@ -8,6 +8,7 @@ mod hyphenation;
 mod icons;
 mod input;
 mod layout;
+mod package_cache;
 mod parser;
 mod pdf;
 mod structure;
@@ -172,11 +173,9 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [arg] if arg == "--help" || arg == "-h" => println!("{USAGE}"),
         [arg] if arg == "--licenses" => print!(
-            "{}\n{}\n{}\n{}\nUS English hyphenation patterns:\n{}\n{}",
+            "{}\n{}\nUS English hyphenation patterns:\n{}\n{}",
             include_str!("../assets/latin-modern/NOTICE.md"),
             include_str!("../assets/latin-modern/GUST-FONT-LICENSE.TXT"),
-            include_str!("../assets/icons/NOTICE.md"),
-            include_str!("../assets/icons/LICENSE.txt"),
             hyphenation::notice(),
             concat!(
                 include_str!("../assets/compression-licenses.txt"),
@@ -187,7 +186,9 @@ fn main() -> ExitCode {
                 "\n",
                 include_str!("../assets/vector-licenses.txt"),
                 "\n",
-                include_str!("../assets/font-library-licenses.txt")
+                include_str!("../assets/font-library-licenses.txt"),
+                "\n",
+                include_str!("../assets/package-loader-licenses.txt")
             )
         ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),

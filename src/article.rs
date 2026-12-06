@@ -25,6 +25,7 @@ pub struct Article {
     pub page_refs: crate::layout::contents::PageReferences,
     pub info: std::collections::BTreeMap<String, String>,
     pub fontspec: bool,
+    pub icons: Option<crate::icons::FontAwesome>,
     pub fonts: std::cell::RefCell<crate::fonts::opentype::Fonts>,
     pub environments: HashMap<String, (Macro, Vec<Token>)>,
     pub fields: HashMap<String, Vec<Token>>,
@@ -90,6 +91,7 @@ impl Default for Article {
             page_refs: Default::default(),
             info: Default::default(),
             fontspec: false,
+            icons: None,
             fonts: Default::default(),
             environments: HashMap::new(),
             fields: HashMap::new(),
@@ -774,9 +776,9 @@ impl Article {
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),
                             "fontspec" if opts.is_empty() => self.fontspec = true,
                             "lmodern" if opts.is_empty() => self.latin_modern = true,
+                            "fontawesome5" if opts.is_empty() || opts == "free" => self.icons = Some(Default::default()),
                             "array" | "float" | "multicol" | "cite" | "textcomp" | "amsfonts"
-                            | "amssymb" | "algorithmic" | "setspace" | "pdfpages" | "enumitem"
-                            | "fontawesome5" if opts.is_empty() => (),
+                            | "amssymb" | "algorithmic" | "setspace" | "pdfpages" | "enumitem" if opts.is_empty() => (),
                             _ => return Err(Error::new(t.at, format!("unsupported package or options: {name} [{opts}]; place a compatible {name}.sty in the project"))),
                         }
                     }

@@ -1,6 +1,6 @@
 # Document compatibility
 
-Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It implements selected commands in Rust and ships the fonts and libraries needed to build the supported documents offline.
+Rahul TeX compiles ordinary LaTeX in either a `.tex` or a `.rv` file. It implements selected commands in Rust and ships the standard text fonts and caches optional package fonts on first use.
 
 ## Backward compatibility
 
@@ -25,7 +25,7 @@ Each link below opens an example that the CLI can build.
 | [Equations and citations](../tests/fixtures/documents/research.tex) with a [.bib database](../tests/fixtures/documents/parts/sources.bib) | Aligned and numbered equation rows, forward equation references, nested fractions and square roots, citations and a generated numeric bibliography | Custom equation tags, BibLaTeX/Biber |
 | [Matrix and package example](../tests/fixtures/documents/matrix.tex) | Two matrix layouts, indexed roots, package dependencies and options, full-width table rules and a [custom bibliography style](../tests/fixtures/documents/parts/field-order.bst) that sorts by title and labels citations by year | General arrays, arbitrary TeX output from bibliography styles |
 | [Package example](../tests/fixtures/documents/packages.tex) | Landscape A5, colored text and a clickable URL, trimmed column rules, a named math operator, text in display math and a PNG scaled to fit two bounds | Arbitrary named link targets and mathematical limits on starred operator declarations |
-| [CV](../tests/fixtures/documents/cv.tex) | Styled text, unnumbered headings, bullet lists and clickable external links. Separate CLI tests cover minipages and the bundled fonts and icons | Templates requiring unsupported class primitives, variable fonts and full multilingual typography |
+| [CV](../tests/fixtures/documents/cv.tex) | Styled text, unnumbered headings, bullet lists and clickable external links. Separate CLI tests cover minipages and bundled text fonts and icons from the document’s declared package | Templates requiring unsupported class primitives, variable fonts and full multilingual typography |
 | [Letter](../tests/fixtures/documents/letter.tex) | Sender and recipient addresses, explicit date, salutation, body, closing and signature. Each letter starts a new page | Mailing labels, enclosure and copy lists, custom letterhead |
 | [Slides](../tests/fixtures/documents/slides.tex) | Basic Beamer title pages and titled frames in 4:3 or 16:9 format. A frame that exceeds one page produces a build error | Themes, overlays, navigation bars, notes and automatic frame splitting |
 | [Data sheet](../tests/fixtures/documents/data.tex) | Block `tabular` with left, centered and right-aligned columns, inline cell styles and horizontal rules, including inside `center` | Decimal-aligned columns and arbitrary column type definitions |
@@ -99,6 +99,7 @@ A package must use commands the standalone compiler implements. Unknown packages
 
 | Native package | Supported usage |
 | --- | --- |
+| `fontawesome5` | Load solid, regular and brand glyphs from the package when a document uses them. [Package icons](#package-icons) |
 | `geometry` | Use `\geometry{a5paper,landscape,hmargin={15mm,19mm},vmargin=13mm}` in the preamble. Package options accept the same keys. |
 | `xcolor` and `color` | Define colors with `\definecolor` using HTML, RGB (0–255), rgb (0–1), gray or cmyk. Name a mix with `\colorlet{tide}{blue!75!black}`. Apply it with `\textcolor{tide}{...}` or `{\color{tide}...}`. |
 | `url` | `\url{...}` sets a literal URL in monospace. Percent escapes, underscores and fragments are preserved, and long addresses can wrap at punctuation. |
@@ -120,6 +121,28 @@ Use `\includegraphics[page=2,width=64mm]{parts/pier-cards.pdf}` to select a PDF 
 Explicit SVG and PDF extensions are case-insensitive. Both formats use the project image search paths and the existing file and build budgets. An invalid image or out-of-range page produces a source diagnostic and preserves the previous PDF.
 
 Binary EPS files can supply an embedded, uncompressed, 8-bit TIFF preview. The compiler uses the EPS bounding box for the natural dimensions and embeds the preview pixels in the PDF. Preview resolution sets the available detail. An EPS file containing only PostScript produces a diagnostic.
+
+### Package icons
+
+Declare `fontawesome5` in the source or load it through another package with `\RequirePackage`. The first icon used in a `build` or `check` loads the official Font Awesome 5 Free 5.15.4 mapping and the font face it needs. The mapping supplies the icon names and commands. The PDF embeds subsets of the used faces and opens offline. [CTAN package and font license](https://ctan.org/pkg/fontawesome5)
+
+~~~tex
+\usepackage{fontawesome5}
+% In the document body:
+\faLinkedinIn{} \faIcon{github} \faIcon[regular]{envelope}
+~~~
+
+The package supplies solid, regular and brand icons. A star selects the alternate glyph where the package defines one, for example `\faMapMarker*`. An unused package declaration makes no network request. A project-local `fontawesome5.sty` takes precedence under the usual package lookup rules.
+
+Both commands verify downloaded resources against pinned SHA-256 digests. Files are shared across projects under `rahul-tex/packages/fontawesome5/5.15.4` in the user's cache directory (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, and `%LOCALAPPDATA%` on Windows).
+
+| Environment variable | Effect |
+| --- | --- |
+| `RAHUL_TEX_CACHE_DIR` | Use this absolute directory as the Rahul TeX cache root. |
+| `RAHUL_TEX_OFFLINE=1` | Use only cached or installed package resources. A missing icon resource produces a source diagnostic. |
+| `RAHUL_TEX_PACKAGE_DIR` | Read from an explicitly installed package tree. Point this at the parent of `fontawesome5/` containing `fontawesome5/tex/fontawesome5-mapping.def` and the original font files under `fontawesome5/opentype/`. This user-managed override bypasses downloads and the pinned cache. |
+
+Automatic resource downloads currently cover `fontawesome5`. Other packages continue to use built-in support or project-local style files.
 
 ### Changing the layout between pages
 

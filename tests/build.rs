@@ -21,6 +21,31 @@ impl Project {
         Self(dir)
     }
 
+    fn install_test_icon_package(&self) {
+        let path = self.0.join("packages/fontawesome5");
+        fs::create_dir_all(path.join("tex")).unwrap();
+        fs::create_dir_all(path.join("opentype")).unwrap();
+        // Original test glyphs with known metrics. No third-party artwork.
+        let map = r#"\__fontawesome_def_icon:nnnnn{\faEnvelope}{envelope}{free0}{1}{"0061}
+\__fontawesome_def_icon:nnnnn{\faGlobe}{globe}{free0}{2}{"0066}
+\__fontawesome_def_icon:nnnnn{\faPhone}{phone}{free0}{3}{"0069}
+\__fontawesome_def_icon:nnnnn{\faLinkedinIn}{linkedin-in}{brands0}{0}{"0061}
+\__fontawesome_def_icon:nnnnn{\faField}{field}{free0}{4}{"0066}
+\__fontawesome_def_icon:nnnnn{}{field-alt}{free0}{5}{"0069}"#;
+        fs::write(path.join("tex/fontawesome5-mapping.def"), map).unwrap();
+        for name in [
+            "FontAwesome5Free-Solid-900.otf",
+            "FontAwesome5Free-Regular-400.otf",
+            "FontAwesome5Brands-Regular-400.otf",
+        ] {
+            fs::write(
+                path.join("opentype").join(name),
+                include_bytes!("fixtures/fonts/probe.otf"),
+            )
+            .unwrap();
+        }
+    }
+
     fn pdf(&self, filename: &str) -> String {
         inspect_pdf(&fs::read(self.0.join(filename)).unwrap())
     }
@@ -30,6 +55,8 @@ impl Project {
         fs::write(&path, source).unwrap();
         Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
             .env("PATH", "")
+            .env("RAHUL_TEX_OFFLINE", "1")
+            .env("RAHUL_TEX_PACKAGE_DIR", self.0.join("packages"))
             .arg("build")
             .arg(path)
             .output()
@@ -2602,4 +2629,73 @@ fn page_references_follow_automatic_breaks_and_fail_cleanly_for_missing_labels()
     assert!(!wrong.status.success());
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("unresolved page reference last"));
     assert_eq!(bytes, fs::read(project.0.join("pages.pdf")).unwrap());
+}
+
+#[test]
+fn icon_packages_are_lazy_scoped_and_preserve_the_last_pdf() {
+    let p = Project::new();
+    let src =
+        r"\documentclass{article}\usepackage{fontawesome5}\begin{document}Plain\end{document}";
+    // The configured package directory does not even exist yet.
+    assert!(p.build("note.tex", src).status.success());
+    let old = fs::read(p.0.join("note.pdf")).unwrap();
+    let missing = p.build("note.tex", &src.replace("Plain", r"\faIcon{field}"));
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("fontawesome5-mapping.def"));
+    assert_eq!(old, fs::read(p.0.join("note.pdf")).unwrap());
+
+    p.install_test_icon_package();
+    fs::write(
+        p.0.join("badge.sty"),
+        r"\ProvidesPackage{badge}\RequirePackage{fontawesome5}\newcommand{\badge}{\faField}",
+    )
+    .unwrap();
+    let doc = r"\documentclass{article}\usepackage{badge,hyperref}\begin{document}
+\tableofcontents\section{Station\badge}\href{https://example.org/}{\faIcon[regular]{field}}\faField*
+\end{document}";
+    for ext in ["tex", "rv"] {
+        let result = p.build(&format!("note.{ext}"), doc);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let bytes = fs::read(p.0.join("note.pdf")).unwrap();
+    let pdf = inspect_pdf(&bytes);
+    assert!(pdf.contains("SurveyProbe") && pdf.contains("https://example.org/"));
+    assert!(
+        pdf.matches("> Tj").count() >= 4,
+        "body, linked icon, alternate and contents"
+    );
+    for (bad, message) in [
+        (
+            src.replace("Plain", r"\faIcon{unknown}"),
+            "unknown fontawesome5 icon",
+        ),
+        (
+            src.replace(r"\usepackage{fontawesome5}", "")
+                .replace("Plain", r"\faPhone"),
+            "unsupported command",
+        ),
+        (
+            src.replace("Plain", r"\faIcon[invalid]{field}"),
+            "unsupported fontawesome5 style",
+        ),
+    ] {
+        let result = p.build("note.rv", &bad);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(message));
+        assert_eq!(bytes, fs::read(p.0.join("note.pdf")).unwrap());
+    }
+    fs::write(
+        p.0.join("fontawesome5.sty"),
+        r"\ProvidesPackage{fontawesome5}\newcommand{\faField}{Local label}",
+    )
+    .unwrap();
+    assert!(p
+        .build("note.tex", &src.replace("Plain", r"\faField"))
+        .status
+        .success());
+    assert!(p.pdf("note.pdf").contains("Local label"));
 }

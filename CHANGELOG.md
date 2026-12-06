@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Removed the bundled CV icon artwork. The compiler resolves Font Awesome 5 commands from the declared package, downloads and verifies the required fonts on first use, and caches them for offline builds.
+
 - Added local class inheritance and option forwarding, parameterized definitions, integer conditionals and custom environments. Added page references, dedicated float pages, piecewise equations and PDF document properties.
 - Added selectable static OpenType text fonts, contextual shaping and searchable embedded subsets. Bundled Latin Modern text renders common ligatures.
 - Added checked 50-, 100-, 500- and 1,000-page PDF benchmarks with per-page text and geometry validation.

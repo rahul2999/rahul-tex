@@ -12,6 +12,8 @@ Additional synthetic cases exercise report lists and footnotes, two-column confe
 
 Tests cover local class inheritance, scoped and delimited macro parameters, conditional branches, custom environments, piecewise equations, page references and float pages. Original TrueType and CFF fixtures verify contextual glyph selection, ligature widths, embedded subsets and Unicode text mappings. The scale benchmark checks the ordered content, margins and paper size on every requested page.
 
+The icon tests use an original miniature font and a synthetic package map to check package loading, metrics, alternate glyphs, links and contents entries offline. Separate cache tests cover cold and warm reads, corruption, failed downloads and recovery.
+
 ## PDF layout tests
 
 Run `cargo test --locked --offline --test build layout::` for the PDF layout suite. Pass a narrower name such as `layout::specimens::tables::tabular` to run a single family of tests. Every specimen goes through the CLI as both `.tex` and `.rv`. The two builds must produce identical bytes. The test runner needs only the vendored Rust dependencies.

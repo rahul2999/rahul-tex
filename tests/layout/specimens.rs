@@ -42,6 +42,9 @@ fn source(group: &str, body: &str) -> String {
 
 fn run(group: &str, key: &str, body: &str, expected: &str) {
     let p = Project::new();
+    if body.contains(r"\fa") {
+        p.install_test_icon_package();
+    }
     if body.contains("{field}") {
         fs::write(p.0.join("field.cls"), FIELD_CLASS).unwrap();
         fs::write(p.0.join("fieldbase.cls"), BASE_CLASS).unwrap();

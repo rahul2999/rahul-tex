@@ -65,7 +65,7 @@ pub struct PlacedGlyph {
 }
 
 impl Fonts {
-    fn load(
+    pub(crate) fn load(
         &mut self,
         path: PathBuf,
         index: u32,
@@ -204,6 +204,14 @@ impl Fonts {
         };
         self.selected = Some(regular);
         Ok(())
+    }
+
+    pub fn has_glyph(&self, id: usize, code: char) -> bool {
+        let face = &self.faces[id];
+        ttf::Face::parse(&face.data, face.index)
+            .ok()
+            .and_then(|f| f.glyph_index(code))
+            .is_some()
     }
 
     pub fn for_style(&self, style: Style) -> Option<usize> {

@@ -77,6 +77,7 @@ pub struct Entry {
     pub number: String,
     pub level: usize,
     pub title: String,
+    pub icon_faces: Vec<(usize, usize)>, // byte offset in title and package face ID
     pub page: String,
 }
 pub(super) fn directory_rows(
@@ -132,23 +133,37 @@ pub(super) fn directory_rows(
         let measure = width - indent * em;
         let mut title = Vec::new();
         let mut fonts = a.fonts.borrow_mut();
-        if let Some(id) = fonts.for_style(title_style) {
-            for (index, word) in entry.title.split_whitespace().enumerate() {
-                if index > 0 {
-                    title.push(Glyph::new(' ', title_style));
+        let face = fonts.for_style(title_style);
+        let mut icons = entry.icon_faces.iter().copied().peekable();
+        let mut chars = entry.title.char_indices().peekable();
+        while let Some((pos, c)) = chars.next() {
+            let icon = icons.next_if(|(offset, _)| *offset == pos);
+            let id = if let Some((_, id)) = icon {
+                Some(id)
+            } else if c == ' ' {
+                title.push(Glyph::new(c, title_style));
+                continue;
+            } else {
+                face
+            };
+            if let Some(id) = id {
+                let mut end = pos + c.len_utf8();
+                // A package icon is one glyph, even when it touches ordinary text.
+                if icon.is_none() {
+                    while let Some((next, c)) = chars.next_if(|(i, ch)| {
+                        *ch != ' ' && !icons.peek().is_some_and(|(offset, _)| offset == i)
+                    }) {
+                        end = next + c.len_utf8();
+                    }
                 }
                 let shaped = fonts
-                    .shape(id, word.to_owned(), title_style, 0)
+                    .shape(id, entry.title[pos..end].to_owned(), title_style, 0)
                     .map_err(|_| "cannot shape the contents entry with the selected font")?;
                 title.push(Glyph::formula(shaped, title_style));
-            }
-        } else {
-            for c in entry.title.chars() {
+            } else {
                 if !(c.is_ascii_graphic()
-                    || c == ' '
                     || matches!(c, '’' | '•' | '±' | '≥')
-                    || crate::fonts::extended(c).is_some()
-                    || super::icon(c))
+                    || crate::fonts::extended(c).is_some())
                 {
                     return Err("unsupported character in contents entry");
                 }
@@ -201,7 +216,7 @@ pub(super) fn directory_rows(
 }
 
 pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
-    fn set_title(entry: &mut Entry, text: &[Glyph]) {
+    fn set_title(entry: &mut Entry, text: &[Glyph], icons: Option<&crate::icons::FontAwesome>) {
         if !entry.title.is_empty() {
             return;
         }
@@ -210,7 +225,12 @@ pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
                 for mark in &formula.marks {
                     match &mark.mark {
                         Mark::Text { text, .. } => entry.title.push_str(text),
-                        Mark::Shaped { run, .. } => entry.title.push_str(&run.text),
+                        Mark::Shaped { run, .. } => {
+                            if icons.is_some_and(|icons| icons.is_icon_font(run.font)) {
+                                entry.icon_faces.push((entry.title.len(), run.font));
+                            }
+                            entry.title.push_str(&run.text);
+                        }
                         _ => (),
                     }
                 }
@@ -230,16 +250,19 @@ pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
         };
         if entry.title.starts_with(&label) {
             entry.title.drain(..label.len());
+            for (offset, _) in &mut entry.icon_faces {
+                *offset -= label.len();
+            }
         }
     }
-    fn titles(blocks: &[Block], entries: &mut [Entry]) {
+    fn titles(blocks: &[Block], entries: &mut [Entry], icons: Option<&crate::icons::FontAwesome>) {
         for block in blocks {
             match block {
-                Block::Entry(id, text) => set_title(&mut entries[*id], text),
+                Block::Entry(id, text) => set_title(&mut entries[*id], text, icons),
                 Block::Table(_, rows) => {
                     for row in rows {
                         if let super::TableRow::Caption(id, text) = row {
-                            set_title(&mut entries[*id], text);
+                            set_title(&mut entries[*id], text, icons);
                         }
                     }
                 }
@@ -252,12 +275,16 @@ pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
                 | Block::List(b)
                 | Block::Mini(_, b)
                 | Block::Frame(b)
-                | Block::LetterIndent(b) => titles(b, entries),
+                | Block::LetterIndent(b) => titles(b, entries, icons),
                 _ => (),
             }
         }
     }
-    titles(&article.blocks, &mut article.directory);
+    titles(
+        &article.blocks,
+        &mut article.directory,
+        article.icons.as_ref(),
+    );
     for _ in 0..8 {
         let (mut pages, labels) = paginate(article)?;
         let mut changed = false;

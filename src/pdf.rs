@@ -1,7 +1,7 @@
 //! A small PDF backend for standard fonts, vector decorations and URI annotations.
 use crate::article::Article;
 use crate::fonts::{latin_modern, Font};
-use crate::layout::{icon, Face, Mark, Page};
+use crate::layout::{Face, Mark, Page};
 mod cff;
 mod opentype;
 use std::collections::{BTreeMap, BTreeSet};
@@ -218,31 +218,20 @@ fn content(page: &Page) -> String {
                 ..
             } => {
                 stream.push_str("q\n");
-                if let Some(icon) = text.chars().next().and_then(crate::icons::lookup) {
-                    let scale = style.size / 512.;
-                    let top = y + 448. * scale;
-                    writeln!(
-                        stream,
-                        "{scale:.8} 0 0 -{scale:.8} {x:.3} {top:.3} cm\n{}",
-                        icon.path
-                    )
-                    .unwrap();
+                let font = latin_modern(*style)
+                    .map_or_else(|| standard_resource(style.face), |f| f.resource);
+                let spacing = if *word_spacing == 0. {
+                    String::new()
                 } else {
-                    let font = latin_modern(*style)
-                        .map_or_else(|| standard_resource(style.face), |f| f.resource);
-                    let spacing = if *word_spacing == 0. {
-                        String::new()
-                    } else {
-                        format!("{word_spacing:.5} Tw ")
-                    };
-                    writeln!(
-                        stream,
-                        "BT {spacing}/F{font} {:.3} Tf 1 0 0 1 {x:.3} {y:.3} Tm {} Tj ET",
-                        style.size,
-                        literal(text)
-                    )
-                    .unwrap();
-                }
+                    format!("{word_spacing:.5} Tw ")
+                };
+                writeln!(
+                    stream,
+                    "BT {spacing}/F{font} {:.3} Tf 1 0 0 1 {x:.3} {y:.3} Tm {} Tj ET",
+                    style.size,
+                    literal(text)
+                )
+                .unwrap();
                 stream.push_str("Q\n");
             }
         }
@@ -346,7 +335,6 @@ pub fn encode(pages: &[Page], a: &Article) -> Result<Vec<u8>, String> {
     let mut extra_encoding = [false; 16];
     let mut resources = String::new();
     let mut embedded = BTreeMap::new();
-    let mut uses_icons = false;
     let mut uses_radical = false;
     for page in pages {
         visit(page, Transform::IDENTITY, &mut |mark, _| {
@@ -357,9 +345,7 @@ pub fn encode(pages: &[Page], a: &Article) -> Result<Vec<u8>, String> {
                 uses_radical = true;
             }
             if let Mark::Text { style, text, .. } = &mark.mark {
-                if text.chars().next().is_some_and(icon) {
-                    uses_icons = true;
-                } else if let Some(font) = latin_modern(*style) {
+                if let Some(font) = latin_modern(*style) {
                     let (_, codes) = embedded
                         .entry(font.resource)
                         .or_insert_with(|| (font, BTreeSet::new()));
@@ -594,14 +580,19 @@ pub fn encode(pages: &[Page], a: &Article) -> Result<Vec<u8>, String> {
     for (key, value) in &a.info {
         write!(extra_info, " /{key} {}", metadata(value)).unwrap();
     }
-    let credits = if uses_icons {
-        "/IconCredits (Icons adapted from Font Awesome Free 5.15.4 by Fonticons, Inc., https://fontawesome.com/, under CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)"
-    } else {
-        ""
-    };
+    if let Some(icons) = &a.icons {
+        let official_face = fonts.faces.iter().enumerate().any(|(id, font)| {
+            icons.is_icon_font(id)
+                && !font.unicode.is_empty()
+                && font.name.starts_with("FontAwesome5")
+        });
+        if official_face {
+            extra_info.push_str(" /IconCredits (Font Awesome 5 Free by Fonticons, Inc., https://fontawesome.com/, under the SIL Open Font License 1.1)");
+        }
+    }
     objects.push(
         format!(
-            "<< /Title {} /Author {} /Producer {}{extra_info} {credits} >>",
+            "<< /Title {} /Author {} /Producer {}{extra_info} >>",
             metadata(&a.title),
             metadata(&a.author),
             literal(env!("RAHUL_TEX_PDF_PRODUCER"))

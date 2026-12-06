@@ -9,6 +9,9 @@ repository = "https://github.com/rahul2999/rahul-tex"
 readme = "README.md"
 
 [dependencies]
+minreq = { version = "3.0.0", features = ["https-native-tls"] }
+sha2 = "0.10.9"
+tempfile = "3.27.0"
 rustybuzz = "0.20.1"
 subsetter = { version = "0.2.6", default-features = false }
 unicode-bidi = "0.3.18"

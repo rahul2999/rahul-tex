@@ -1,12 +1,12 @@
 # Rahul TeX
 
-Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone Rust CLI from a terminal, or use it in VS Code for linting and side-by-side preview. Both `.tex` and `.rv` contain ordinary LaTeX and use the same compiler. The executable includes its fonts and graphics readers and builds supported documents offline.
+Rahul TeX compiles LaTeX documents to PDF on your computer. Run the standalone Rust CLI from a terminal, or use it in VS Code for linting and side-by-side preview. Both `.tex` and `.rv` contain ordinary LaTeX and use the same compiler. The executable includes its standard fonts and graphics readers. Documents that use package icons download the required fonts on first use and reuse them offline.
 
 Read the [documentation](https://rahul2999.github.io/rahul-tex/) or follow the [installation guide in this checkout](docs/guides/installation.md).
 
 ## Build and run
 
-Rahul TeX is in development. Build the CLI from source using Git and rustup. Run these commands in a terminal.
+Rahul TeX is in development. Build the CLI from source using Git and rustup. Linux builds also require pkg-config and OpenSSL development headers. Run these commands in a terminal.
 
 ```sh
 git clone https://github.com/rahul2999/rahul-tex.git
@@ -62,4 +62,4 @@ Starting with the first published release, upgrades must preserve supported docu
 - [Design and roadmap](docs/design.md), [release procedure](docs/releases.md) and [changelog](CHANGELOG.md) describe project direction and distribution.
 - [Security policy](SECURITY.md) explains how to report a vulnerability privately.
 
-Rahul TeX code is available under the [MIT License](LICENSE). Run `rahul-tex --licenses` for bundled font, icon, hyphenation and library notices.
+Rahul TeX code is available under the [MIT License](LICENSE). Run `rahul-tex --licenses` for bundled font, hyphenation and library notices.

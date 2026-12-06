@@ -1,1 +1,0 @@
-These four PDF paths are adaptations of the globe, linkedin-in, envelope, and phone icons in Font Awesome Free 5.15.4, copyright Fonticons, Inc. The original SVG coordinates have been converted into PDF drawing commands. The artwork is licensed under CC BY 4.0. [Original artwork](https://fontawesome.com/) · [License](https://creativecommons.org/licenses/by/4.0/)
