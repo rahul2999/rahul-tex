@@ -63,6 +63,14 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Tag no longer points"):
             release.prepare("v1.2.0", "HEAD")
 
+    def test_stable_rehearsal_requires_notes_and_development_rehearsal_accepts_unreleased(self):
+        Path("CHANGELOG.md").write_text("## Unreleased\n")
+        with self.assertRaisesRegex(ValueError, "dated"):
+            release.prepare("", "HEAD")
+        Path("Cargo.toml").write_text('[package]\nversion = "1.2.0-dev"\n')
+        release.prepare("", "HEAD")
+        self.assertIn("version=1.2.0-dev", self.output.read_text())
+
     def test_requires_all_downloads_and_hashes_the_exact_bytes(self):
         release.DIST.mkdir()
         for target in release.TARGETS:

@@ -2679,3 +2679,85 @@ fn registry_options_override_environment_for_build_and_check() {
         }
     }
 }
+
+#[test]
+fn graphics_are_tracked_and_decoded_once_across_layout_passes() {
+    let project = Project::new();
+    let figure = project.0.join("two-pixels.eps");
+    let original = include_bytes!("fixtures/two-pixels.eps");
+    let source = r"\documentclass{article}\usepackage{graphicx}
+\begin{document}Page \pageref{end}.\par\includegraphics{two-pixels}
+\newpage\section{Other}\label{end}\includegraphics{two-pixels.eps}\end{document}";
+    for ext in ["tex", "rv"] {
+        fs::write(&figure, original).unwrap();
+        let entry = project.0.join(format!("main.{ext}"));
+        fs::write(&entry, source).unwrap();
+        let run = |kind: &str| {
+            let result = Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+                .args([kind, "--json"])
+                .arg(&entry)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stdout)
+            );
+            let warnings = String::from_utf8_lossy(&result.stderr);
+            assert_eq!(warnings.matches("using embedded TIFF preview").count(), 1);
+            assert_eq!(
+                String::from_utf8_lossy(&result.stdout)
+                    .matches("two-pixels.eps")
+                    .count(),
+                1
+            );
+        };
+        run("check");
+        run("build");
+        let pdf = project.0.join("main.pdf");
+        let first = fs::read(&pdf).unwrap();
+        let mut changed = original.to_vec();
+        *changed.last_mut().unwrap() = 45;
+        fs::write(&figure, changed).unwrap();
+        run("build");
+        assert_ne!(first, fs::read(pdf).unwrap());
+    }
+}
+
+#[test]
+fn main_document_size_boundary_applies_to_build_and_check() {
+    let project = Project::new();
+    let limit = 16 * 1024 * 1024;
+    let mut bytes = TEX.as_bytes().to_vec();
+    bytes.extend_from_slice(b"\n%");
+    bytes.resize(limit, b'x');
+    for name in ["main.tex", "main.rv"] {
+        let entry = project.0.join(name);
+        fs::write(&entry, &bytes).unwrap();
+        let run = |kind: &str| {
+            Command::new(env!("CARGO_BIN_EXE_rahul-tex"))
+                .args([kind, "--json"])
+                .arg(&entry)
+                .output()
+                .unwrap()
+        };
+        assert!(run("check").status.success());
+        assert!(run("build").status.success());
+        let pdf = project.0.join("main.pdf");
+        let previous = fs::read(&pdf).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&entry)
+            .unwrap()
+            .set_len(limit as u64 + 1)
+            .unwrap();
+        for command in ["check", "build"] {
+            let result = run(command);
+            assert_eq!(result.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&result.stdout).contains("main document exceeds 16 MiB")
+            );
+        }
+        assert_eq!(fs::read(pdf).unwrap(), previous);
+    }
+}

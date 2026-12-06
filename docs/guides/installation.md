@@ -1,9 +1,29 @@
 # Install Rahul TeX
 
-Install the standalone command-line compiler from source on macOS, Linux or Windows. You need Git, rustup and a platform linker for the initial build. On Linux, install pkg-config and the OpenSSL development headers before building (on Debian or Ubuntu, the packages are `pkg-config` and `libssl-dev`). The CLI uses the platform TLS libraries to fetch package styles and optional icon resources on demand. Documents using only local or built-in styles can build offline. An unavailable icon gets a question-mark placeholder. [Downloaded packages](../compatibility.md#downloaded-packages)
+Use the standalone CLI from a terminal, or install the VS Code extension alongside it for linting and PDF preview.
 { .intro }
 
-## Get the source
+## Install from a release
+
+The first release is in preparation. Until the downloads appear, use the source installation below. Once published, the CLI archives, VSIX and checksum file will be available together on the [GitHub Releases page](https://github.com/rahul2999/rahul-tex/releases).
+
+| Platform | CLI archive suffix |
+| --- | --- |
+| macOS on Apple Silicon | `-macos-arm64.tar.gz` |
+| macOS on Intel | `-macos-x64.tar.gz` |
+| Linux x64 with glibc (built on Ubuntu 22.04) | `-linux-x64.tar.gz` |
+| Windows x64 | `-windows-x64.zip` |
+
+1. Download the CLI archive for your platform and `SHA256SUMS` from the same release. For the editor integration, also download the `.vsix` file.
+2. Compute the SHA-256 digest of each file you downloaded and compare it with the line for that exact filename in `SHA256SUMS`. On macOS, run `shasum -a 256 FILE`. On Linux, run `sha256sum FILE`. In PowerShell, run `Get-FileHash -Algorithm SHA256 FILE`. Replace `FILE` with the downloaded filename. Proceed after the digests match.
+3. Extract the archive. Place `rahul-tex` or `rahul-tex.exe` in a directory on PATH, then run `rahul-tex --version`. The CLI archives include third-party notices. The macOS builds are unsigned and unnotarized, and the Windows build is unsigned.
+4. For VS Code, run **Extensions: Install from VSIX…** in the Command Palette and choose the downloaded file. If VS Code cannot find the CLI on PATH, set `rahulTex.executablePath` to the extracted executable on the extension host. [Editor setup](../../editors/vscode/README.md)
+
+## Build from source
+
+You need Git, rustup and a platform linker. On Linux, install pkg-config and the OpenSSL development headers (on Debian or Ubuntu, `pkg-config` and `libssl-dev`). The CLI uses platform TLS libraries to fetch missing package styles and optional icons. Documents that use local or built-in styles can build offline. [Downloaded packages](../compatibility.md#downloaded-packages)
+
+### Get the source
 
 ```sh
 git clone https://github.com/rahul2999/rahul-tex.git
@@ -12,7 +32,7 @@ cd rahul-tex
 
 If you already have a checkout, open a terminal in the directory containing `Cargo.toml`.
 
-## Install the compiler
+### Install the compiler
 
 Install the Rust toolchain pinned by the checkout, then ask Cargo to install the release executable.
 

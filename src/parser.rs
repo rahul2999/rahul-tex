@@ -904,6 +904,7 @@ impl Parser<'_> {
                     let file =
                         self.input
                             .graphic_file(&name, &self.article.graphics_paths, t.at)?;
+                    self.input.track_file(file.clone());
                     let image = self.article.images.load(&file, size.page, t.at)?;
                     flow.block(Block::Image(image, size));
                 }
@@ -1737,11 +1738,15 @@ pub fn parse(
     input: &mut Input,
     previous: std::collections::BTreeMap<String, String>,
     downloads: &mut crate::package_downloads::Downloads,
+    images: crate::graphics::Images,
 ) -> Result<Article> {
     let mut p = Parser {
         input,
         downloads,
-        article: Article::default(),
+        article: Article {
+            images,
+            ..Article::default()
+        },
         structure: Default::default(),
         enumerations: Vec::new(),
         bibliography_item: 0,

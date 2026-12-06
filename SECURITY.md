@@ -1,6 +1,6 @@
 # Security policy
 
-Rahul TeX is in initial development. There are no supported releases yet.
+Security fixes target the latest published stable version. The first supported version will be 0.1.0 when it is published. Until then, include the Git commit when reporting a problem with a development build. [Published releases](https://github.com/rahul2999/rahul-tex/releases)
 
 ## Report a vulnerability
 

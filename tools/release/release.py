@@ -55,6 +55,7 @@ def prepare(tag, source_sha):
         if git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}") != commit:
             raise ValueError("Tag no longer points to the triggering commit")
         subprocess.run(["git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main"], check=True)
+    if tag or "-" not in version:
         changelog(version)
     values = {"commit": commit, "version": version, "plugin": extension()["version"]}
     for key in ("version", "plugin"):
@@ -128,7 +129,9 @@ def bundle(tag):
             raise ValueError("Invalid VSIX or unexpected plugin version")
     checksums = [hashlib.sha256((DIST / n).read_bytes()).hexdigest() + "  " + n for n in names]
     (DIST / "SHA256SUMS").write_text("\n".join(checksums) + "\n", encoding="utf-8")
-    notes = changelog(cli_version()) if tag else "Manual packaging dry run."
+    notes = "Manual packaging dry run." if not tag else ""
+    if tag or "-" not in cli_version():
+        notes = (notes + "\n\n" + changelog(cli_version())).strip()
     notes += (
         "\n\nCLI downloads include macOS arm64 and x64, Linux x64 (GNU) and Windows x64. "
         "Extract the archive for your platform and put the executable on PATH. "

@@ -213,34 +213,8 @@ mod tests {
 
     #[test]
     fn binary_eps_uses_the_declared_box_and_tiff_samples() {
-        // A two-pixel grayscale strip. All scalar TIFF values fit inline.
-        let fields = [(256, 2), (257, 1), (258, 8), (262, 1), (273, 86), (279, 2)];
-        let mut preview = b"II".to_vec();
-        preview.extend(42u16.to_le_bytes());
-        preview.extend(8u32.to_le_bytes());
-        preview.extend((fields.len() as u16).to_le_bytes());
-        for (tag, value) in fields {
-            preview.extend((tag as u16).to_le_bytes());
-            preview.extend(4u16.to_le_bytes());
-            preview.extend(1u32.to_le_bytes());
-            preview.extend((value as u32).to_le_bytes());
-        }
-        preview.extend(0u32.to_le_bytes());
-        preview.extend([10, 250]);
-        let ps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 2 1 22 11\n";
-        let mut file = vec![0; 30];
-        file[..4].copy_from_slice(&[0xc5, 0xd0, 0xd3, 0xc6]);
-        for (index, value) in [
-            (4, 30),
-            (8, ps.len()),
-            (20, 30 + ps.len()),
-            (24, preview.len()),
-        ] {
-            file[index..index + 4].copy_from_slice(&(value as u32).to_le_bytes());
-        }
-        file.extend(ps);
-        file.extend(preview);
-        let (image, cost) = read(&file, 1024).unwrap();
+        let file = include_bytes!("../../tests/fixtures/two-pixels.eps");
+        let (image, cost) = read(file, 1024).unwrap();
         assert_eq!(image.natural, (20., 10.));
         let ImageData::Raster {
             width,
@@ -255,8 +229,8 @@ mod tests {
         assert_eq!((width, height, gray), (2, 1, true));
         assert_eq!(pixels.unpack(), [10, 250]);
         assert_eq!(cost, 2);
-        assert!(read(&file, 4).is_err());
+        assert!(read(file, 4).is_err());
         assert!(read(&file[..file.len() - 1], 1024).is_err());
-        assert!(read(ps, 1024).is_err());
+        assert!(read(b"%!PS-Adobe-3.0 EPSF-3.0", 1024).is_err());
     }
 }

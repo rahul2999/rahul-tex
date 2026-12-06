@@ -15,6 +15,8 @@ rahul-tex check [--json] [--project-root <directory>] [--registry <https-url>]..
 | `--version` | Prints the installed CLI version. |
 | `--licenses` | Prints notices for bundled libraries, fonts and other assets. |
 
+The main source may be up to 16 MiB, with a separate 4 MiB budget for included text. Both commands report an input diagnostic if the main file exceeds the limit.
+
 ## Options
 
 | Option | Use |
@@ -59,7 +61,7 @@ For a private mirror, retain the revisions required by your installed compiler. 
 To require a particular compiler for a document project, save its exact package version in a UTF-8 file named `.rahul-tex-version` and commit the file with the sources. Use the version number from `rahul-tex --version` on its own line. For example:
 
 ```text title=".rahul-tex-version"
-0.1.0-dev
+0.1.0
 ```
 
 Both `build` and `check` start beside the main document and use the nearest pin in that directory or its parents. An explicit `--project-root` ends the search at that directory, inclusive. Without it, the search ends at the first Git repository boundary or filesystem root. A project without a pin uses the installed compiler.

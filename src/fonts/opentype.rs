@@ -2,7 +2,8 @@
 //! runs only when a document explicitly requests a system family.
 use crate::input::{Error, Input, Result};
 use crate::layout::{math::MathBox, Face, Mark, Positioned, Style};
-use rustybuzz::{ttf_parser as ttf, Direction, UnicodeBuffer};
+use harfrust::{font::Blob, Buffer, Direction, ShapeOptions, ShaperFont};
+use read_fonts::{types::NameId, TableProvider};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -31,7 +32,8 @@ const LATIN_MODERN: [(&str, &[u8]); 4] = [
 ];
 
 pub struct Font {
-    pub data: Vec<u8>,
+    pub data: Blob,
+    pub shaping: harfrust::Font,
     pub index: u32,
     pub name: String,
     pub glyphs: GlyphRemapper,
@@ -93,44 +95,44 @@ impl Fonts {
         if data.len() as u64 > limit {
             return Err(Error::new(at, "font byte limit exceeded"));
         }
-        let face =
-            ttf::Face::parse(&data, index).map_err(|_| Error::new(at, "invalid OpenType font"))?;
-        // Some static faces set both preview/print and editable (0x000c).
-        // Both permissions allow this use. Reject restricted and reserved values.
-        let embedding = face
-            .raw_face()
-            .table(ttf::Tag::from_bytes(b"OS/2"))
-            .and_then(|table| table.get(8..10))
-            .map(|n| u16::from_be_bytes([n[0], n[1]]) & 15);
-        if !face.is_subsetting_allowed()
-            || !face.is_outline_embedding_allowed()
-            || !matches!(embedding, Some(0 | 4 | 8 | 12))
-        {
+        let data = Blob::from(data);
+        let shaping = harfrust::Font::new(data.clone(), index)
+            .ok_or_else(|| Error::new(at, "invalid OpenType font"))?;
+        let face = shaping.tables();
+        if !(16..=16384).contains(&shaping.metrics().raw_units_per_em) {
+            return Err(Error::new(at, "invalid OpenType font metrics"));
+        }
+        // fsType permits editable and preview/print subsets, including their combination.
+        let flags = face.os2().ok().map(|table| table.fs_type());
+        if !flags.is_some_and(|bits| bits & 0x300 == 0 && matches!(bits & 15, 0 | 4 | 8 | 12)) {
             return Err(Error::new(
                 at,
                 "font does not permit embedded outline subsets",
             ));
         }
-        if face.is_variable() || (face.tables().cff.is_none() && face.tables().glyf.is_none()) {
+        if face.fvar().is_ok() || (face.cff().is_err() && face.glyf().is_err()) {
             return Err(Error::new(
                 at,
                 "expected a static TrueType or CFF OpenType face",
             ));
         }
-        let name = face
+        let name = shaping
             .names()
-            .into_iter()
-            .filter(|n| n.name_id == ttf::name_id::POST_SCRIPT_NAME)
-            .find_map(|n| n.to_string())
+            .get(NameId::POSTSCRIPT_NAME)
+            .and_then(|name| name.english_or_first())
+            .map(|localized| localized.name().to_string())
             .unwrap_or_else(|| "ProjectFont".into());
-        let space_em = face
-            .glyph_index(' ')
-            .and_then(|g| face.glyph_hor_advance(g))
-            .map_or(0.25, |v| f64::from(v) / f64::from(face.units_per_em()));
+        let shaper = ShaperFont::new(&shaping);
+        let space_em = shaper
+            .default_nominal_glyph(u32::from(' '))
+            .map_or(0.25, |g| {
+                f64::from(shaper.default_glyph_h_advance(g)) / f64::from(shaping.units_per_em())
+            });
         let id = self.files.len();
         self.files.push((path, index));
         self.faces.push(Font {
             data,
+            shaping,
             space_em,
             cache: HashMap::new(),
             index,
@@ -208,10 +210,7 @@ impl Fonts {
 
     pub fn has_glyph(&self, id: usize, code: char) -> bool {
         let face = &self.faces[id];
-        ttf::Face::parse(&face.data, face.index)
-            .ok()
-            .and_then(|f| f.glyph_index(code))
-            .is_some()
+        face.shaping.charmap().map_unicode(code).is_some()
     }
 
     pub fn for_style(&self, style: Style) -> Option<usize> {
@@ -248,9 +247,8 @@ impl Fonts {
             });
         }
         let text = &key.1;
-        let face = rustybuzz::Face::from_slice(&font.data, font.index)
-            .ok_or_else(|| Error::new(at, "invalid font"))?;
-        let scale = style.size / face.units_per_em() as f64;
+        let shaper = ShaperFont::new(&font.shaping);
+        let scale = style.size / f64::from(font.shaping.units_per_em());
         let bidi = unicode_bidi::BidiInfo::new(text, None);
         let para = &bidi.paragraphs[0];
         let (_, runs) = bidi.visual_runs(para, para.range.clone());
@@ -259,7 +257,7 @@ impl Fonts {
         let (mut x, mut above, mut below) = (0., 0_f64, 0_f64);
         for range in runs {
             let span = &text[range.clone()];
-            let mut buffer = UnicodeBuffer::new();
+            let mut buffer = Buffer::new();
             buffer.push_str(span);
             buffer.set_direction(if bidi.levels[range.start].is_rtl() {
                 Direction::RightToLeft
@@ -267,8 +265,12 @@ impl Fonts {
                 Direction::LeftToRight
             });
             buffer.guess_segment_properties();
-            let shaped = rustybuzz::shape(&face, &[], buffer);
-            let mut bounds: Vec<usize> = shaped
+            harfrust::shape(&shaper, &mut buffer, ShapeOptions::new())
+                .map_err(|err| Error::new(at, format!("font shaping failed: {err:?}")))?;
+            if !buffer.allocation_successful() {
+                return Err(Error::new(at, "font shaping buffer exhausted"));
+            }
+            let mut bounds: Vec<usize> = buffer
                 .glyph_infos()
                 .iter()
                 .map(|i| i.cluster as usize)
@@ -276,7 +278,7 @@ impl Fonts {
             bounds.push(span.len());
             bounds.sort_unstable();
             bounds.dedup();
-            for (info, pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+            for (info, pos) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
                 let gid = info.glyph_id as u16;
                 let start = info.cluster as usize;
                 let end = bounds[bounds.partition_point(|v| *v <= start)];
@@ -298,9 +300,10 @@ impl Fonts {
                     .or_insert_with(|| logical.to_owned());
                 let actual_text = mapped != logical;
                 let y = f64::from(pos.y_offset) * scale;
-                if let Some(bb) = face.glyph_bounding_box(ttf::GlyphId(gid)) {
-                    above = above.max(f64::from(bb.y_max) * scale + y);
-                    below = below.max(-f64::from(bb.y_min) * scale - y);
+                if let Some(bb) = shaper.glyph_extents(harfrust::GlyphId::new(info.glyph_id)) {
+                    above = above.max(f64::from(bb.y_bearing) * scale + y);
+                    below =
+                        below.max(-(f64::from(bb.y_bearing) + f64::from(bb.height)) * scale - y);
                 }
                 glyphs.push(PlacedGlyph {
                     cid,
@@ -332,5 +335,37 @@ impl Fonts {
                 mark: Mark::Shaped { run, style },
             }],
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_embedding_obeys_outline_and_subsetting_permissions() {
+        let mut data = include_bytes!("../../tests/fixtures/fonts/probe.ttf").to_vec();
+        let face = read_fonts::FontRef::new(&data).unwrap();
+        let record = face
+            .table_directory()
+            .table_records()
+            .iter()
+            .find(|r| r.tag() == harfrust::Tag::new(b"OS/2"))
+            .unwrap();
+        let flags = record.offset() as usize + 8;
+        for (bits, allowed) in [
+            (0u16, true),
+            (4, true),
+            (8, true),
+            (12, true),
+            (2, false),
+            (1, false),
+            (0x104, false),
+            (0x208, false),
+        ] {
+            data[flags..flags + 2].copy_from_slice(&bits.to_be_bytes());
+            let result = Fonts::default().load("probe.ttf".into(), 0, Some(&data), 0);
+            assert_eq!(result.is_ok(), allowed, "fsType {bits:#x}");
+        }
     }
 }
