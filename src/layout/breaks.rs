@@ -36,6 +36,7 @@ fn opportunities(text: &[Glyph], dictionary: bool) -> Vec<Break> {
         next: 0,
         kind: Kind::Space,
     }];
+    let letter = |c: char| c.is_ascii_alphabetic() || crate::fonts::ligature_text(c).is_some();
     let mut i = 0;
     while i < text.len() {
         let start = i;
@@ -69,25 +70,34 @@ fn opportunities(text: &[Glyph], dictionary: bool) -> Vec<Break> {
                 next: i,
                 kind: Kind::VisibleHyphen,
             });
-        } else if dictionary && g.c.is_ascii_alphabetic() {
-            while i < text.len() && text[i].c.is_ascii_alphabetic() {
+        } else if dictionary && letter(g.c) {
+            while i < text.len() && letter(text[i].c) {
                 i += 1;
             }
             let word = &text[start..i];
             // Automatic hyphenation starts after the first word of a paragraph.
             if start == 0
-                || word.len() < 5
+                || word.len() < 2
                 || g.style.face == Face::Mono
                 || !word.iter().all(|c| !c.in_math && c.style == g.style)
                 || word[1..].iter().any(|c| c.c.is_ascii_uppercase())
             {
                 continue;
             }
-            let lower: Vec<_> = word
-                .iter()
-                .map(|g| g.c.to_ascii_lowercase() as u8)
-                .collect();
-            for pos in hyphenation::positions(&lower) {
+            let mut lower = Vec::with_capacity(word.len());
+            let mut boundaries = vec![0];
+            for glyph in word {
+                if let Some(sequence) = crate::fonts::ligature_text(glyph.c) {
+                    lower.extend_from_slice(sequence.as_bytes());
+                } else {
+                    lower.push(glyph.c.to_ascii_lowercase() as u8);
+                }
+                boundaries.push(lower.len());
+            }
+            for byte in hyphenation::positions(&lower) {
+                let Ok(pos) = boundaries.binary_search(&byte) else {
+                    continue;
+                };
                 breaks.push(Break {
                     end: start + pos,
                     next: start + pos,

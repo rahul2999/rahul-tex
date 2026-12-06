@@ -57,7 +57,12 @@ pub(super) fn program(font: &Font, codes: &BTreeSet<u8>, name: &str) -> Vec<u8> 
     let mut records = &data[10 + private_len..];
     let mut programs = Vec::new();
     let mut charset = vec![0]; // format 0: standard string IDs, in glyph order.
-    for code in std::iter::once(0).chain(32..=126).chain([146, 149]) {
+    let ligatures = (150..=154).take(if font.widths[118] == 0 { 0 } else { 5 });
+    for code in std::iter::once(0)
+        .chain(32..=126)
+        .chain([146, 149])
+        .chain(ligatures)
+    {
         let sid = &records[..2];
         let len = u16::from_be_bytes([records[2], records[3]]) as usize;
         if code == 0 || codes.contains(&code) {
@@ -96,11 +101,17 @@ pub(super) fn program(font: &Font, codes: &BTreeSet<u8>, name: &str) -> Vec<u8> 
     };
     let mut measured = Vec::new();
     index(&mut measured, &[&top_dict(0, 0, 0)]);
-    let charset_at = out.len() + measured.len() + 4; // two empty INDEXes below
+    let mut names = Vec::new();
+    if codes.range(150..=154).next().is_some() {
+        index(&mut names, &[b"f_f", b"f_i", b"f_l", b"f_f_i", b"f_f_l"]);
+    } else {
+        index(&mut names, &[]);
+    }
+    let charset_at = out.len() + measured.len() + names.len() + 2;
     let strings_at = charset_at + charset.len();
     let private_at = strings_at + strings.len();
     index(&mut out, &[&top_dict(charset_at, strings_at, private_at)]);
-    index(&mut out, &[]); // String INDEX (all charset names are standard)
+    out.extend(names);
     index(&mut out, &[]); // Global Subr INDEX
     out.extend(charset);
     out.extend(strings);

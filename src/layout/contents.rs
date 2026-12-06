@@ -7,6 +7,7 @@ pub enum Kind {
     Figures,
     Tables,
     Bookmark,
+    Label,
 }
 impl Kind {
     pub fn title(self) -> &'static str {
@@ -15,6 +16,7 @@ impl Kind {
             Self::Figures => "List of Figures",
             Self::Tables => "List of Tables",
             Self::Bookmark => "Bookmark",
+            Self::Label => "Page label",
         }
     }
 }
@@ -57,6 +59,14 @@ impl Numbering {
         }
         result
     }
+}
+
+/// Only references actually used by the document trigger another layout pass.
+#[derive(Default)]
+pub struct PageReferences {
+    pub previous: std::collections::BTreeMap<String, String>,
+    pub uses: std::collections::BTreeMap<String, usize>,
+    pub anchors: std::collections::HashMap<String, usize>,
 }
 
 pub struct Entry {
@@ -120,11 +130,31 @@ pub(super) fn directory_rows(
         };
         let left = x + indent * em;
         let measure = width - indent * em;
-        let title: Vec<_> = entry
-            .title
-            .chars()
-            .map(|c| Glyph::new(c, title_style))
-            .collect();
+        let mut title = Vec::new();
+        let mut fonts = a.fonts.borrow_mut();
+        if let Some(id) = fonts.for_style(title_style) {
+            for (index, word) in entry.title.split_whitespace().enumerate() {
+                if index > 0 {
+                    title.push(Glyph::new(' ', title_style));
+                }
+                let shaped = fonts
+                    .shape(id, word.to_owned(), title_style, 0)
+                    .map_err(|_| "cannot shape the contents entry with the selected font")?;
+                title.push(Glyph::formula(shaped, title_style));
+            }
+        } else {
+            for c in entry.title.chars() {
+                if !(c.is_ascii_graphic()
+                    || c == ' '
+                    || matches!(c, '’' | '•' | '±' | '≥')
+                    || crate::fonts::extended(c).is_some()
+                    || super::icon(c))
+                {
+                    return Err("unsupported character in contents entry");
+                }
+                title.push(Glyph::new(c, title_style));
+            }
+        }
         let page: Vec<_> = entry
             .page
             .chars()
@@ -178,10 +208,14 @@ pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
         for glyph in text {
             if let Some(formula) = &glyph.formula {
                 for mark in &formula.marks {
-                    if let Mark::Text { text, .. } = &mark.mark {
-                        entry.title.push_str(text);
+                    match &mark.mark {
+                        Mark::Text { text, .. } => entry.title.push_str(text),
+                        Mark::Shaped { run, .. } => entry.title.push_str(&run.text),
+                        _ => (),
                     }
                 }
+            } else if let Some(letters) = crate::fonts::ligature_text(glyph.c) {
+                entry.title.push_str(letters);
             } else {
                 entry.title.push(glyph.c);
             }
@@ -210,6 +244,7 @@ pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
                     }
                 }
                 Block::FixedBox(_, _, b)
+                | Block::FloatPages(b)
                 | Block::TitlePage(b)
                 | Block::WideTitle(b)
                 | Block::Center(b)
@@ -226,9 +261,13 @@ pub fn typeset(article: &mut Article) -> Result<Vec<Page>, &'static str> {
     for _ in 0..8 {
         let (mut pages, labels) = paginate(article)?;
         let mut changed = false;
+        let mut seen = vec![false; article.directory.len()];
         for (physical, (page, label)) in pages.iter_mut().zip(labels).enumerate() {
             page.retain(|mark| {
                 if let Mark::Anchor(id) = mark.mark {
+                    if std::mem::replace(&mut seen[id], true) {
+                        return false;
+                    }
                     let item = &mut article.directory[id];
                     item.physical = physical;
                     if item.page != label {

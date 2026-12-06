@@ -92,10 +92,7 @@ impl Structure {
     }
 
     pub fn label(&mut self, key: String, at: usize) -> Result<()> {
-        let number = self
-            .current
-            .clone()
-            .ok_or_else(|| Error::new(at, "label needs a numbered heading or item"))?;
+        let number = self.current.clone().unwrap_or_default();
         self.define_label(key, number, at)
     }
     fn define_label(&mut self, key: String, number: String, at: usize) -> Result<()> {

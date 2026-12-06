@@ -10,6 +10,8 @@ Layout regression tests measure title and chapter baselines at different class s
 
 Additional synthetic cases exercise report lists and footnotes, two-column conference titles, table spans and repeated headers, literal listings, author–year citations, project-root lookup and Latin-1 input. Raster tests check the retained image budget and verify pixel values from a constructed binary EPS preview.
 
+Tests cover local class inheritance, scoped and delimited macro parameters, conditional branches, custom environments, piecewise equations, page references and float pages. Original TrueType and CFF fixtures verify contextual glyph selection, ligature widths, embedded subsets and Unicode text mappings. The scale benchmark checks the ordered content, margins and paper size on every requested page.
+
 ## PDF layout tests
 
 Run `cargo test --locked --offline --test build layout::` for the PDF layout suite. Pass a narrower name such as `layout::specimens::tables::tabular` to run a single family of tests. Every specimen goes through the CLI as both `.tex` and `.rv`. The two builds must produce identical bytes. The test runner needs only the vendored Rust dependencies.

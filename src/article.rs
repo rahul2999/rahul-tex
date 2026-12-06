@@ -22,6 +22,11 @@ impl Class {
 pub struct Article {
     pub bib_order: crate::bibliography::Order,
     pub class: Class,
+    pub page_refs: crate::layout::contents::PageReferences,
+    pub info: std::collections::BTreeMap<String, String>,
+    pub fontspec: bool,
+    pub fonts: std::cell::RefCell<crate::fonts::opentype::Fonts>,
+    pub environments: HashMap<String, (Macro, Vec<Token>)>,
     pub fields: HashMap<String, Vec<Token>>,
     pub graphics: bool,
     pub internal_links: HashMap<usize, usize>,
@@ -82,6 +87,11 @@ impl Default for Article {
         Self {
             class: Class::Article,
             bib_order: Default::default(),
+            page_refs: Default::default(),
+            info: Default::default(),
+            fontspec: false,
+            fonts: Default::default(),
+            environments: HashMap::new(),
             fields: HashMap::new(),
             recto_chapters: false,
             title_page: false,
@@ -197,21 +207,172 @@ fn settings(s: &str, at: usize) -> Result<Vec<(&str, &str)>> {
 }
 
 pub struct Macro {
-    pub count: usize,
+    // First entry is the literal prefix; following entries delimit each argument.
+    pattern: Vec<Vec<Token>>,
+    default: Option<Vec<Token>>,
     pub body: Vec<Token>,
 }
 
 impl Macro {
+    fn parameters(input: &mut Input, at: usize) -> Result<usize> {
+        let count = input.options()?;
+        if count.is_empty() {
+            return Ok(0);
+        }
+        count
+            .parse()
+            .ok()
+            .filter(|n| *n <= 9)
+            .ok_or_else(|| Error::new(at, "invalid parameter count"))
+    }
+
+    fn command(input: &mut Input, count: usize) -> Result<Self> {
+        input.spaces();
+        let default = if count > 0 && input.peek() == "[" {
+            Some(input.optional_tokens()?)
+        } else {
+            None
+        };
+        Ok(Self {
+            pattern: vec![Vec::new(); count + 1],
+            default,
+            body: input.group()?,
+        })
+    }
+
+    pub fn definition(input: &mut Input, at: usize) -> Result<(String, Self)> {
+        input.spaces();
+        let command = input.pop()?;
+        let name = input.text(command).to_owned();
+        if !name.starts_with('\\') || name.len() < 2 {
+            return Err(Error::new(at, "expected control sequence after def"));
+        }
+        input.spaces();
+        let mut pattern = vec![Vec::new()];
+        while input.peek() != "{" {
+            if input.eat("#") {
+                if pattern.len() > 9 || !input.eat(&pattern.len().to_string()) {
+                    return Err(Error::new(
+                        at,
+                        "expected consecutive macro parameters #1 through #9",
+                    ));
+                }
+                pattern.push(Vec::new());
+            } else {
+                let t = input.pop()?;
+                if input.text(t) == "}" {
+                    return Err(Error::new(
+                        t.at,
+                        "unexpected closing brace in macro definition",
+                    ));
+                }
+                pattern.last_mut().unwrap().push(t);
+            }
+        }
+        Ok((
+            name,
+            Self {
+                pattern,
+                default: None,
+                body: input.group()?,
+            },
+        ))
+    }
+
     pub fn expand(&self, input: &mut Input, at: usize) -> Result<()> {
+        if !input.eat_delimiter(&self.pattern[0]) {
+            return Err(Error::new(at, "macro use does not match its definition"));
+        }
         let mut args = Vec::new();
-        for _ in 0..self.count {
-            args.push(input.group()?);
+        for (index, delimiter) in self.pattern[1..].iter().enumerate() {
+            if index == 0 && self.default.is_some() {
+                input.spaces();
+                args.push(if input.peek() == "[" {
+                    input.optional_tokens()?
+                } else {
+                    self.default.clone().unwrap_or_default()
+                });
+            } else if delimiter.is_empty() {
+                args.push(input.macro_argument()?);
+            } else {
+                args.push(input.delimited_argument(delimiter, at)?);
+            }
         }
         input.expand(&self.body, &args, at)
     }
 }
 
 impl Article {
+    pub fn pdf_info(&mut self, input: &mut Input, at: usize) -> Result<()> {
+        let dictionary = input.argument()?;
+        let mut chars = dictionary.chars().peekable();
+        loop {
+            while chars.next_if(|c| c.is_whitespace()).is_some() {}
+            if chars.peek().is_none() {
+                break;
+            }
+            if chars.next() != Some('/') {
+                return Err(Error::new(at, "expected a PDF information key"));
+            }
+            let mut key = String::new();
+            while let Some(c) = chars.next_if(char::is_ascii_alphabetic) {
+                key.push(c);
+            }
+            while chars.next_if(|c| c.is_whitespace()).is_some() {}
+            if chars.next() != Some('(') {
+                return Err(Error::new(
+                    at,
+                    "expected a parenthesized PDF information string",
+                ));
+            }
+            let mut value = String::new();
+            let mut depth = 1;
+            loop {
+                let ch = chars
+                    .next()
+                    .ok_or_else(|| Error::new(at, "unterminated PDF information string"))?;
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    '\\' => {
+                        let next = chars
+                            .next()
+                            .ok_or_else(|| Error::new(at, "unterminated PDF string escape"))?;
+                        value.push(match next {
+                            '(' | ')' | '\\' => next,
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            _ => return Err(Error::new(at, "unsupported PDF string escape")),
+                        });
+                        continue;
+                    }
+                    _ => (),
+                }
+                value.push(ch);
+            }
+            match key.as_str() {
+                "Title" => self.title = value,
+                "Author" => self.author = value,
+                "Subject" | "Keywords" | "Creator" => {
+                    self.info.insert(key, value);
+                }
+                _ => {
+                    return Err(Error::new(
+                        at,
+                        format!("unsupported PDF information key /{key}"),
+                    ))
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn set_length(&mut self, name: &str, value: &str, em: f64, at: usize) -> Result<()> {
         match name {
             r"\extrarowheight" => self.table_extra = dimension(value, em, at)?,
@@ -285,8 +446,75 @@ impl Article {
             i.spaces();
         }
         i.expect("\\documentclass")?;
-        let options = i.options()?;
-        let class = i.argument()?;
+        let mut options = i.options()?;
+        let mut class = i.argument()?;
+        let mut class_options = Packages::default();
+        while !matches!(
+            class.as_str(),
+            "article" | "book" | "report" | "letter" | "beamer" | "IEEEtran"
+        ) {
+            let at = i.position();
+            if !i.local_class(&class, at)? {
+                return Err(Error::new(
+                    at,
+                    format!("unsupported document class {class}"),
+                ));
+            }
+            let mut declarations = Options {
+                requested: option_list(&options, at)?,
+                ..Default::default()
+            };
+            loop {
+                i.spaces();
+                let token = i.pop()?;
+                match i.text(token).to_owned().as_str() {
+                    r"\NeedsTeXFormat" if i.argument()? == "LaTeX2e" => {
+                        i.options()?;
+                    }
+                    r"\ProvidesClass" => {
+                        i.group()?;
+                        i.options()?;
+                    }
+                    r"\DeclareOption" => declarations.declaration(i, token.at)?,
+                    r"\ExecuteOptions" => {
+                        let defaults = option_list(&i.argument()?, token.at)?;
+                        declarations.apply(i, &defaults, token.at)?;
+                    }
+                    r"\ProcessOptions" => {
+                        let starred = i.eat("*");
+                        declarations.process(i, starred, token.at)?;
+                    }
+                    r"\relax" => (),
+                    r"\PassOptionsToClass" => class_options.pass(i, token.at)?,
+                    r"\def" => {
+                        let (name, definition) = Macro::definition(i, token.at)?;
+                        macros.insert(name, definition);
+                    }
+                    cmd @ (r"\LoadClass" | r"\LoadClassWithOptions") => {
+                        let mut base_options = if cmd == r"\LoadClass" {
+                            option_list(&i.options()?, token.at)?
+                        } else {
+                            Vec::new()
+                        };
+                        class = i.argument()?;
+                        let mut forwarded =
+                            class_options.pending.remove(&class).unwrap_or_default();
+                        forwarded.append(&mut base_options);
+                        if cmd == r"\LoadClassWithOptions" || !declarations.processed {
+                            forwarded.extend(declarations.requested);
+                        }
+                        options = forwarded.join(",");
+                        break;
+                    }
+                    _ => {
+                        return Err(Error::new(
+                            token.at,
+                            "expected a base class declared with LoadClass",
+                        ))
+                    }
+                }
+            }
+        }
         self.class = match class.as_str() {
             "article" => Class::Article,
             "book" => Class::Book,
@@ -397,37 +625,42 @@ impl Article {
                 "\\relax" => (),
                 r"\IEEEoverridecommandlockouts" if self.class == Class::Conference => (),
                 r"\def" => {
-                    i.spaces();
-                    let token = i.pop()?;
-                    let name = i.text(token).to_owned();
-                    if !name.strip_prefix('\\').is_some_and(|n| {
-                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphabetic())
-                    }) || i.peek() != "{"
-                    {
-                        return Err(Error::new(
-                            t.at,
-                            "expected a parameter-free macro definition",
-                        ));
-                    }
-                    macros.insert(
-                        name,
-                        Macro {
-                            count: 0,
-                            body: i.group()?,
-                        },
-                    );
+                    let (name, body) = Macro::definition(i, t.at)?;
+                    macros.insert(name, body);
                 }
-                "\\endinput" if local.is_some() => i.end_file(t.at)?,
-                "\\DeclareOption" if local.is_some() => {
-                    if i.eat("*") {
-                        local.as_deref_mut().unwrap().fallback = Some(i.group()?);
-                        continue;
-                    }
+                r"\setmainfont" if self.fontspec => {
                     let name = i.argument()?;
-                    local
-                        .as_deref_mut()
-                        .unwrap()
-                        .declare(name, i.group()?, t.at)?;
+                    self.fonts.get_mut().select(&name, i, t.at)?;
+                }
+                r"\pdfinfo" => self.pdf_info(i, t.at)?,
+                r"\ifnum" => i.numeric_conditional(macros, t.at)?,
+                r"\newenvironment" => {
+                    i.eat("*");
+                    let name = i.argument()?;
+                    if name.is_empty()
+                        || !name.bytes().all(|b| b.is_ascii_alphabetic() || b == b'*')
+                        || matches!(
+                            name.as_str(),
+                            "document"
+                                | "figure"
+                                | "table"
+                                | "tabular"
+                                | "enumerate"
+                                | "itemize"
+                                | "center"
+                        )
+                        || self.environments.contains_key(&name)
+                    {
+                        return Err(Error::new(t.at, "invalid or duplicate environment name"));
+                    }
+                    let count = Macro::parameters(i, t.at)?;
+                    let begin = Macro::command(i, count)?;
+                    self.environments.insert(name, (begin, i.group()?));
+                }
+                "\0endclass" => (),
+                "\\endinput" if local.is_some() || i.in_class(t.at) => i.end_file(t.at)?,
+                "\\DeclareOption" if local.is_some() => {
+                    local.as_deref_mut().unwrap().declaration(i, t.at)?;
                 }
                 "\\ExecuteOptions" if local.is_some() => {
                     let defaults = option_list(&i.argument()?, t.at)?;
@@ -539,6 +772,7 @@ impl Article {
                             "url" if opts.is_empty() || opts == "hyphens" => self.url = true,
                             "inputenc" if opts == "latin1" => i.latin1 = true,
                             "inputenc" if opts == "utf8" || opts.is_empty() => (),
+                            "fontspec" if opts.is_empty() => self.fontspec = true,
                             "lmodern" if opts.is_empty() => self.latin_modern = true,
                             "array" | "float" | "multicol" | "cite" | "textcomp" | "amsfonts"
                             | "amssymb" | "algorithmic" | "setspace" | "pdfpages" | "enumitem"
@@ -612,20 +846,13 @@ impl Article {
                 cmd @ ("\\newcommand" | "\\providecommand" | "\\renewcommand") => {
                     i.eat("*");
                     let name = i.command_name()?;
-                    let count = i.options()?;
-                    let count = if count.is_empty() {
-                        0
-                    } else {
-                        count
-                            .parse()
-                            .ok()
-                            .filter(|c| *c <= 9)
-                            .ok_or_else(|| Error::new(t.at, "invalid parameter count"))?
-                    };
+                    let count = Macro::parameters(i, t.at)?;
                     if !name.strip_prefix('\\').is_some_and(|s| {
                         !s.is_empty()
-                            && s.bytes()
-                                .all(|c| c.is_ascii_alphabetic() || (local.is_some() && c == b'@'))
+                            && s.bytes().all(|c| {
+                                c.is_ascii_alphabetic()
+                                    || ((local.is_some() || i.in_class(t.at)) && c == b'@')
+                            })
                     }) || (cmd == r"\newcommand" && macros.contains_key(&name))
                     {
                         return Err(Error::new(t.at, "invalid or duplicate command name"));
@@ -636,7 +863,7 @@ impl Article {
                     {
                         continue;
                     }
-                    let body = i.group()?;
+                    let definition = Macro::command(i, count)?;
                     if cmd == r"\providecommand" && macros.contains_key(&name) {
                         continue;
                     }
@@ -646,7 +873,7 @@ impl Article {
                             format!("cannot renew undefined command {name}"),
                         ));
                     }
-                    macros.insert(name, Macro { count, body });
+                    macros.insert(name, definition);
                 }
                 "\\setlist" if i.options()? == "itemize" => {
                     for (k, v) in settings(&i.argument()?, t.at)? {

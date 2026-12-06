@@ -41,4 +41,5 @@ element_cases! {
     [eqref] => r"See \eqref{x}.\begin{equation}a=b\label{x}\end{equation}";
     [nonumber] => r"\begin{align}a&=b\nonumber\\c&=d\end{align}";
     [notag] => r"\begin{align}a&=b\notag\\c&=d\end{align}";
+    [cases] => r"$f(x)=\begin{cases}a & x>0\\bb & x=0\end{cases}$";
 }

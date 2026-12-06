@@ -28,6 +28,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 const SPACE: usize = 0;
 const PARAGRAPH: usize = usize::MAX;
 const GROUP_END: usize = usize::MAX - 2;
+const ENV_END: usize = usize::MAX - 4;
+const CLASS_END: usize = usize::MAX - 5;
 const PACKAGE_END: usize = usize::MAX - 3;
 const CLEAR_PAGE: usize = usize::MAX - 1;
 const INPUT_BUDGET: usize = 4 * 1024 * 1024;
@@ -48,6 +50,7 @@ pub(crate) struct Input {
     stack: Vec<Token>,
     text: String,
     sources: Vec<Source>,
+    auxiliary: Vec<PathBuf>,
     root: PathBuf,
     source_dir: PathBuf,
     pub latin1: bool,
@@ -55,6 +58,7 @@ pub(crate) struct Input {
     // Remaining parent tokens at each file entry, used to detect active cycles.
     active: Vec<ActiveFile>,
     eof: usize,
+    main_len: usize,
     input_budget: usize,
     expansion_budget: usize,
 }
@@ -91,11 +95,13 @@ impl Input {
         let stack = Self::lex(&text, 0, false);
         Ok(Self {
             stack,
+            auxiliary: Vec::new(),
             source_dir,
             needs_latin1,
             latin1: false,
             root,
             eof: text.len(),
+            main_len: text.len(),
             text,
             sources: vec![Source {
                 generated: false,
@@ -112,11 +118,30 @@ impl Input {
         })
     }
 
+    pub fn rewind(&mut self) {
+        self.text.truncate(self.main_len);
+        self.stack = Self::lex(&self.text, 0, false);
+        self.eof = self.main_len;
+        self.sources.truncate(1);
+        self.active.truncate(1);
+        self.auxiliary.clear();
+        self.latin1 = false;
+        self.input_budget = INPUT_BUDGET;
+        self.expansion_budget = 1_000_000;
+    }
+
+    pub fn track_file(&mut self, path: PathBuf) {
+        if !self.auxiliary.contains(&path) {
+            self.auxiliary.push(path);
+        }
+    }
+
     pub fn source_files(&self) -> impl Iterator<Item = &Path> {
         self.sources
             .iter()
             .filter(|source| !source.generated)
             .map(|source| source.path.as_path())
+            .chain(self.auxiliary.iter().map(PathBuf::as_path))
     }
 
     pub fn diagnostic(&self, error: Error) -> crate::diagnostic::Diagnostic {
@@ -259,6 +284,89 @@ impl Input {
     }
 
     pub fn local_package(&mut self, name: &str, at: usize) -> Result<bool> {
+        self.local_definition(name, "sty", PACKAGE_END, at)
+    }
+
+    pub fn in_class(&self, at: usize) -> bool {
+        self.sources[self.sources.partition_point(|f| f.start <= at) - 1]
+            .path
+            .extension()
+            .is_some_and(|ext| ext == "cls")
+    }
+
+    pub fn numeric_conditional(
+        &mut self,
+        macros: &std::collections::HashMap<String, crate::article::Macro>,
+        at: usize,
+    ) -> Result<()> {
+        fn integer(
+            i: &mut Input,
+            macros: &std::collections::HashMap<String, crate::article::Macro>,
+        ) -> Result<i64> {
+            i.spaces();
+            while let Some(def) = macros.get(i.peek()) {
+                let token = i.pop()?;
+                def.expand(i, token.at)?;
+                i.spaces();
+            }
+            let negative = i.eat("-");
+            if !negative {
+                i.eat("+");
+            }
+            let mut digits = String::new();
+            while i.peek().len() == 1 && i.peek().as_bytes()[0].is_ascii_digit() {
+                let token = i.pop()?;
+                digits.push_str(i.text(token));
+            }
+            let n = digits
+                .parse::<i64>()
+                .map_err(|_| i.error("expected a signed integer in ifnum"))?;
+            i.eat(" ");
+            Ok(if negative { -n } else { n })
+        }
+        let a = integer(self, macros)?;
+        let op = self.pop()?;
+        let b = integer(self, macros)?;
+        let take_true = match self.text(op) {
+            "=" => a == b,
+            "<" => a < b,
+            ">" => a > b,
+            _ => return Err(Error::new(op.at, "expected <, = or > in ifnum")),
+        };
+        let mut depth = 0;
+        let mut first = true;
+        let mut selected = Vec::new();
+        loop {
+            let token = self
+                .pop()
+                .map_err(|_| Error::new(at, "missing fi after ifnum"))?;
+            match self.text(token) {
+                r"\ifnum" => depth += 1,
+                r"\fi" if depth == 0 => break,
+                r"\fi" => depth -= 1,
+                r"\else" if depth == 0 && first => {
+                    first = false;
+                    self.eat(" ");
+                    continue;
+                }
+                r"\else" if depth == 0 => {
+                    return Err(Error::new(token.at, "duplicate else in ifnum"))
+                }
+                _ => (),
+            }
+            if first == take_true {
+                selected.push(token);
+            }
+        }
+        self.eat(" ");
+        self.prepend(&selected, at)
+    }
+
+    pub fn local_class(&mut self, name: &str, at: usize) -> Result<bool> {
+        self.local_definition(name, "cls", CLASS_END, at)
+    }
+
+    fn local_definition(&mut self, name: &str, ext: &str, end: usize, at: usize) -> Result<bool> {
         if !name.split('/').all(|part| {
             !part.is_empty()
                 && part
@@ -266,16 +374,16 @@ impl Input {
                     .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
                 && !matches!(part, "." | "..")
         }) {
-            return Err(Error::new(at, "expected a project-relative package name"));
+            return Err(Error::new(
+                at,
+                "expected a project-relative package or class name",
+            ));
         }
-        let path = PathBuf::from(format!("{name}.sty"));
+        let path = PathBuf::from(format!("{name}.{ext}"));
         if !self.project_has(&path, at)? {
             return Ok(false);
         }
-        self.stack.push(Token {
-            at,
-            length: PACKAGE_END,
-        });
+        self.stack.push(Token { at, length: end });
         self.load_source(&path, at, false)?;
         Ok(true)
     }
@@ -353,7 +461,8 @@ impl Input {
         self.stack.extend(Self::lex(
             &self.text[start..],
             start,
-            path.extension().is_some_and(|ext| ext == "sty"),
+            path.extension()
+                .is_some_and(|ext| ext == "sty" || ext == "cls"),
         ));
         Ok(())
     }
@@ -481,6 +590,8 @@ impl Input {
             SPACE => " ",
             PARAGRAPH => "\n\n",
             GROUP_END => "}",
+            ENV_END => "\0environment",
+            CLASS_END => "\0endclass",
             PACKAGE_END => "\0endpackage",
             CLEAR_PAGE => r"\clearpage",
             len => &self.text[token.at..token.at + len],
@@ -661,6 +772,76 @@ impl Input {
             .map(|t| self.text(t))
             .collect())
     }
+    pub fn close_environment(&mut self, body: &[Token], at: usize) -> Result<()> {
+        self.stack.push(Token {
+            at,
+            length: ENV_END,
+        });
+        self.prepend(body, at)
+    }
+
+    pub fn eat_delimiter(&mut self, delimiter: &[Token]) -> bool {
+        if self.stack.len() < delimiter.len()
+            || !self
+                .stack
+                .iter()
+                .rev()
+                .zip(delimiter)
+                .all(|(a, b)| self.text(*a) == self.text(*b))
+        {
+            return false;
+        }
+        for _ in delimiter {
+            self.pop().expect("matched delimiter");
+        }
+        true
+    }
+
+    pub fn delimited_argument(&mut self, delimiter: &[Token], at: usize) -> Result<Vec<Token>> {
+        let mut tokens = Vec::new();
+        let (mut depth, mut pieces) = (0, 0);
+        loop {
+            if depth == 0 && self.eat_delimiter(delimiter) {
+                break;
+            }
+            let t = self
+                .pop()
+                .map_err(|_| Error::new(at, "missing macro argument delimiter"))?;
+            if depth == 0 {
+                pieces += 1;
+            }
+            match self.text(t) {
+                "{" => depth += 1,
+                "}" if depth == 0 => {
+                    return Err(Error::new(at, "missing macro argument delimiter"))
+                }
+                "}" => depth -= 1,
+                _ => (),
+            }
+            tokens.push(t);
+        }
+        // One braced argument loses its outer braces, as in an undelimited argument.
+        if pieces == 1 && tokens.first().is_some_and(|t| self.text(*t) == "{") {
+            tokens.pop();
+            tokens.remove(0);
+        }
+        Ok(tokens)
+    }
+
+    pub fn macro_argument(&mut self) -> Result<Vec<Token>> {
+        self.spaces();
+        if self.peek() == "{" {
+            self.group()
+        } else if matches!(
+            self.peek(),
+            "" | "}" | "\0endclass" | "\0endpackage" | "\0environment"
+        ) {
+            Err(self.error("expected a macro argument"))
+        } else {
+            Ok(vec![self.pop()?])
+        }
+    }
+
     pub fn push_group(&mut self, tokens: &[Token], at: usize) -> Result<()> {
         self.expansion_budget = self
             .expansion_budget
@@ -678,13 +859,21 @@ impl Input {
         let mut iter = body.iter();
         while let Some(t) = iter.next() {
             let chunk = if self.text(*t) == "#" {
-                let arg = iter
+                let next = iter
                     .next()
-                    .and_then(|t| self.text(*t).parse::<usize>().ok())
-                    .and_then(|n| n.checked_sub(1))
-                    .and_then(|i| args.get(i))
                     .ok_or_else(|| Error::new(t.at, "invalid macro parameter"))?;
-                arg.as_slice()
+                if self.text(*next) == "#" {
+                    std::slice::from_ref(next)
+                } else {
+                    let arg = self
+                        .text(*next)
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_sub(1))
+                        .and_then(|i| args.get(i))
+                        .ok_or_else(|| Error::new(t.at, "invalid macro parameter"))?;
+                    arg.as_slice()
+                }
             } else {
                 std::slice::from_ref(t)
             };

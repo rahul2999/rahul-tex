@@ -13,6 +13,9 @@ const INNER: &str = r"\ProvidesPackage{marks-inner}\providecommand{\innerword}{N
 \DeclareOption{wide}{\renewcommand{\innerword}{Wide inner}}
 \DeclareOption{alternate}{\renewcommand{\innerword}{Alternate inner}}\ProcessOptions\relax";
 
+const FIELD_CLASS: &str = r"\NeedsTeXFormat{LaTeX2e}\ProvidesClass{field}\DeclareOption*{\PassOptionsToClass{\CurrentOption}{fieldbase}}\ProcessOptions\relax\LoadClass{fieldbase}\newcommand{\sitename}{Harbor}";
+const BASE_CLASS: &str = r"\ProvidesClass{fieldbase}\LoadClassWithOptions{article}";
+
 fn source(group: &str, body: &str) -> String {
     match group {
         "text" => document(
@@ -39,6 +42,10 @@ fn source(group: &str, body: &str) -> String {
 
 fn run(group: &str, key: &str, body: &str, expected: &str) {
     let p = Project::new();
+    if body.contains("{field}") {
+        fs::write(p.0.join("field.cls"), FIELD_CLASS).unwrap();
+        fs::write(p.0.join("fieldbase.cls"), BASE_CLASS).unwrap();
+    }
     if body.contains("signal.png") || body.contains("graphicspath") {
         let sample = include_bytes!("../fixtures/documents/parts/signal.png");
         fs::write(p.0.join("signal.png"), sample).unwrap();
@@ -139,7 +146,7 @@ fn every_dispatched_element_has_a_compiled_specimen() {
     let corpus = groups
         .iter()
         .flat_map(|(g, bs)| bs.iter().map(|b| source(g, b)))
-        .chain([MARKERS.to_owned(), INNER.to_owned()])
+        .chain([MARKERS, INNER, FIELD_CLASS, BASE_CLASS].map(str::to_owned))
         .collect::<Vec<_>>()
         .join("\n");
     let commands: BTreeSet<_> = corpus

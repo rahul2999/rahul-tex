@@ -24,6 +24,30 @@ Measured on 2026-12-05 using Apple M5 Max, macOS 27.2.1 (arm64). Rahul TeX was b
 | Report | 20,986 | 67,304 | 20,321 | 49,875 |
 | Register | 9,718 | 75,193 | 10,380 | 27,670 |
 
+## Large documents
+
+On 2026-12-06, an Apple M5 Max running macOS 27.2.1 (arm64) built each survey volume in seven timed processes after one warmup per engine. Each of the three TeX compilers received identical LaTeX. Typst received the equivalent native source. Times are milliseconds. Throughput includes process startup and PDF writing. [Raw samples, input hashes, binary hash and measured compiler commit](results/scale-macos-arm64.json)
+
+| Pages | Rahul TeX median / P90 (ms) | Rahul TeX pages/s | Rahul TeX PDF bytes | pdfLaTeX median (ms) | Tectonic median (ms) | Typst median (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 12.56 / 13.36 | 3,982 | 80,284 | 105.21 | 129.61 | 16.38 |
+| 100 | 17.56 / 18.36 | 5,694 | 149,055 | 126.28 | 150.09 | 23.82 |
+| 500 | 56.72 / 64.09 | 8,815 | 699,273 | 294.99 | 329.00 | 80.40 |
+| 1,000 | 105.19 / 105.74 | 9,506 | 1,389,020 | 508.00 | 535.88 | 152.71 |
+
+Each sheet has a unique heading, six numbered stations and six readings in wrapped prose. Explicit page breaks fix the expected membership of each sheet. After every build, including warmups, Poppler checked every page's A4 dimensions, complete normalized text in reading order, the heading's left margin and the bounding box of every word. All 52,800 page checks passed. Geometry checks allow 2 PDF points for heading alignment and 3 horizontal or 4 vertical points at body boundaries. The text check tolerates whitespace, line-end hyphenation and compatibility ligatures.
+
+At 1,000 pages the generated PDFs measured 1,389,020 bytes for Rahul TeX, 1,094,495 for pdfLaTeX, 1,268,402 for Tectonic and 3,661,344 for Typst. Rahul TeX used a 3,627,008-byte release executable built with Rust 1.100.1. The runs used pdfTeX 1.40.29, Tectonic 0.17.0, Typst 0.15.1 and Poppler 26.11.0 with warm resource caches.
+
+These volumes measure text-heavy sheets with controlled pagination. Page membership, text and margin checks can all pass with different glyph shapes and line breaks. The [layout tests](../tests/README.md#pdf-layout-tests) separately check baselines, mathematical layout, automatic page breaks, embedded fonts and float placement. Complex mathematics, images and package execution have different performance profiles.
+
+Repeat the scale run from a clean checkout with the release binary and reference tools on PATH.
+
+~~~sh
+cargo build --release --locked --offline
+python3 benchmarks/run.py --suite scale --runs 7 --warmups 1 --compiler-commit "$(git rev-parse HEAD)" --json scale-results.json
+~~~
+
 ## Workloads and validation
 
 | Fixture | Input | Checks after every build |

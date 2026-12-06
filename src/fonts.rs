@@ -1,4 +1,5 @@
-//! The same metrics are used to wrap lines and to describe the embedded fonts in the PDF.
+pub mod opentype;
+// The same metrics are used to wrap lines and to describe the embedded fonts in the PDF.
 use crate::layout::{Face, Style};
 mod metrics;
 
@@ -43,9 +44,9 @@ pub struct Font {
     pub quad: f64,
     pub name: &'static str,
     pub descriptor: &'static str,
-    pub widths: [u16; 118],
-    pub above: [u16; 118],
-    pub below: [u16; 118],
+    pub widths: [u16; 123],
+    pub above: [u16; 123],
+    pub below: [u16; 123],
     pub glyphs: &'static [u8],
 }
 
@@ -67,6 +68,7 @@ impl Font {
             '\u{a0}' => 32,
             '’' => 146,
             '•' => 149,
+            'ﬀ'..='ﬄ' => 150 + (c as usize - 'ﬀ' as usize),
             _ => c as usize,
         };
         code - 32
@@ -90,4 +92,15 @@ pub fn latin_modern(style: Style) -> Option<&'static Font> {
         }
     };
     Some(&metrics::FONTS[index])
+}
+
+pub fn ligature_text(c: char) -> Option<&'static str> {
+    Some(match c {
+        'ﬀ' => "ff",
+        'ﬁ' => "fi",
+        'ﬂ' => "fl",
+        'ﬃ' => "ffi",
+        'ﬄ' => "ffl",
+        _ => return None,
+    })
 }

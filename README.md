@@ -50,13 +50,13 @@ Rahul TeX implements a defined subset of LaTeX. The following sources are small 
 | [Vector graphics](tests/fixtures/documents/vectors.tex) | SVG artwork and selected pages from a PDF |
 | [Letter](tests/fixtures/documents/letter.tex) and [slides](tests/fixtures/documents/slides.tex) | Address and signature layout, title pages and frames |
 
-Local style files can define macros and process options using supported commands. Documents that rely on custom classes, general TeX programming, unrestricted package execution or multilingual shaping can exceed the current implementation. [Supported features, examples and known gaps](docs/compatibility.md)
+Local classes and style files can process options, define macros and reuse supported classes and packages. Documents can select a static OpenType text font, reference physical pages and place figures on dedicated float pages. Templates that rely on arbitrary TeX primitives or package code can still exceed the supported subset. [Supported features, examples and known gaps](docs/compatibility.md)
 
 Starting with the first published release, upgrades must preserve supported documents, CLI scripts and VS Code workflows. [Backward compatibility policy](docs/compatibility.md#backward-compatibility)
 
 ## Project resources
 
-- [Benchmarks](benchmarks/README.md) report end-to-end build times, PDF sizes, tool versions and raw samples.
+- [Benchmarks](benchmarks/README.md) report end-to-end build times, throughput and checked PDF output from short articles through 1,000-page survey volumes.
 - [Tests](tests/README.md) explain how to check the positions of elements in the emitted PDF.
 - [Contributing](CONTRIBUTING.md) covers development setup, verification and pull requests.
 - [Design and roadmap](docs/design.md), [release procedure](docs/releases.md) and [changelog](CHANGELOG.md) describe project direction and distribution.

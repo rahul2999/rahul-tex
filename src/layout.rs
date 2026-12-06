@@ -100,6 +100,13 @@ impl Glyph {
             formula: None,
         }
     }
+    pub fn font_space(width: f64, style: Style) -> Self {
+        Self {
+            c: ' ',
+            in_math: false,
+            ..Self::kern(width, style)
+        }
+    }
     pub fn adjust_after_line(&mut self, space: VerticalSpace) {
         std::rc::Rc::make_mut(self.after_line.get_or_insert_with(Default::default)).push(space);
     }
@@ -271,6 +278,7 @@ pub enum Block {
     HeadingSkip(f64),
     HeadingEnd(f64),
     TitlePage(Vec<Block>),
+    FloatPages(Vec<Block>),
     WideTitle(Vec<Block>),
     Entry(usize, Vec<Glyph>),
     Directory(contents::Kind, Style),
@@ -279,12 +287,16 @@ pub enum Block {
     Float {
         contents: Vec<Block>,
         top: bool,
+        page_only: bool,
     },
     Geometry(crate::article::Geometry),
     Bibliography,
     Equations(math::Alignment),
     Image(usize, crate::graphics::Size),
     Table(table::Columns, Vec<TableRow>),
+    ClearPage {
+        recto: bool,
+    },
     PageBreak {
         recto: bool,
     },
@@ -315,6 +327,10 @@ pub enum Block {
 }
 #[derive(Clone)]
 pub enum Mark {
+    Shaped {
+        run: std::rc::Rc<crate::fonts::opentype::Run>,
+        style: Style,
+    },
     Circle {
         radius: f64,
         color: Option<crate::color::Rgb>,
@@ -416,6 +432,39 @@ pub(crate) fn baseline_skip(size: f64) -> f64 {
     skip * pt
 }
 
+fn visual_order(glyphs: &[Glyph]) -> std::borrow::Cow<'_, [Glyph]> {
+    fn shaped(g: &Glyph) -> Option<&crate::fonts::opentype::Run> {
+        let body = g.formula.as_ref()?;
+        match body.marks.as_slice() {
+            [Positioned {
+                mark: Mark::Shaped { run, .. },
+                ..
+            }] => Some(run),
+            _ => None,
+        }
+    }
+    if !glyphs.iter().any(|g| shaped(g).is_some_and(|r| r.rtl)) {
+        return glyphs.into();
+    }
+    let mut text = String::new();
+    let mut starts = Vec::with_capacity(glyphs.len());
+    for glyph in glyphs {
+        starts.push(text.len());
+        if let Some(run) = shaped(glyph) {
+            text.push_str(&run.text);
+        } else {
+            text.push(glyph.c);
+        }
+    }
+    let bidi = unicode_bidi::BidiInfo::new(&text, None);
+    let levels: Vec<_> = starts.iter().map(|i| bidi.levels[*i]).collect();
+    unicode_bidi::BidiInfo::reorder_visual(&levels)
+        .into_iter()
+        .map(|i| glyphs[i].clone())
+        .collect::<Vec<_>>()
+        .into()
+}
+
 fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> Row {
     let natural: f64 = glyphs.iter().map(|g| g.width()).sum();
     let fills = glyphs.iter().filter(|g| g.c == '\t').count();
@@ -441,7 +490,8 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
             (a.max(above), d.max(below))
         });
     let mut marks = Vec::new();
-    let mut glyphs = glyphs.iter().peekable();
+    let visual = visual_order(glyphs);
+    let mut glyphs = visual.iter().peekable();
     while let Some(g) = glyphs.next() {
         if let Some(b) = &g.formula {
             marks.extend(b.marks.iter().cloned().map(|mut m| {
@@ -450,6 +500,9 @@ fn line(glyphs: &[Glyph], x: f64, width: f64, centered: bool, justify: bool) -> 
                 m
             }));
             x += b.width;
+            if g.c == ' ' {
+                x += ratio * capacity(g);
+            }
             continue;
         }
         if g.c == '\t' {
@@ -637,7 +690,9 @@ fn text_leading(marks: &[Positioned], line_size: Option<f64>, fallback: f64, str
     let mut size = None;
     for m in marks {
         match m.mark {
-            Mark::Text { style, .. } if size.is_none_or(|s| s == style.size) => {
+            Mark::Shaped { style, .. } | Mark::Text { style, .. }
+                if size.is_none_or(|s| s == style.size) =>
+            {
                 size = Some(style.size)
             }
             Mark::Anchor(_) | Mark::Note(_) | Mark::PageStyle(_) => (),
@@ -861,6 +916,7 @@ fn center_rows(rows: &mut [Row], x: f64, width: f64) {
                     m.x + match m.mark {
                         Mark::Circle { radius, .. } => 2. * radius,
                         Mark::PageStyle(_) | Mark::Anchor(_) | Mark::Note(_) => 0.,
+                        Mark::Shaped { ref run, .. } => run.width,
                         Mark::Rectangle { width, .. } => width,
                         Mark::Text { width, .. }
                         | Mark::Delimiter { width, .. }
@@ -1031,6 +1087,64 @@ fn rows_for_aligned(
                     marks,
                 });
             }
+            Block::FloatPages(floats) => {
+                if a.class == crate::article::Class::Conference {
+                    return Err("float-only pages require single-column layout");
+                }
+                let leading = baseline_skip(a.font_size(r"\normalsize")) * a.stretch;
+                let gap = 8. * 72. / 72.27;
+                let mut group = Vec::new();
+                let mut used = 0.;
+                let emit = |group: &mut Vec<(f64, Page)>, used: f64, rows: &mut Vec<Row>| {
+                    if group.is_empty() {
+                        return;
+                    }
+                    let stretch = (page_height - used) / (2 * group.len()) as f64;
+                    let mut y = stretch;
+                    let mut marks = Vec::new();
+                    for (h, mut part) in group.drain(..) {
+                        for mark in &mut part {
+                            mark.y += y;
+                        }
+                        marks.append(&mut part);
+                        y += h + gap + 2. * stretch;
+                    }
+                    rows.push(Row::PageBreak { recto: false });
+                    rows.push(Row::Ink {
+                        height: page_height - stretch,
+                        baseline: None,
+                        marks,
+                        line_size: None,
+                    });
+                    rows.push(Row::PageBreak { recto: false });
+                };
+                for block in floats {
+                    let Block::Float { contents, .. } = block else {
+                        unreachable!()
+                    };
+                    let inner = rows_for(contents, a, x, width, paragraph_gap, page_height)?;
+                    if inner.iter().any(|r| matches!(r, Row::PageBreak { .. })) {
+                        return Err("page break inside a page-only float");
+                    }
+                    let (h, _, marks) = pack(inner, leading);
+                    if h > page_height {
+                        return Err("float is too tall for a page");
+                    }
+                    if !group.is_empty() && used + gap + h > page_height {
+                        emit(&mut group, used, &mut rows);
+                        used = 0.;
+                    }
+                    if !group.is_empty() {
+                        used += gap;
+                    }
+                    group.push((h, marks));
+                    used += h;
+                }
+                emit(&mut group, used, &mut rows);
+            }
+            Block::Float {
+                page_only: true, ..
+            } => return Err("page-only floats require document-level placement"),
             Block::Float { contents, .. } => {
                 let float_skip = if a.size >= 12. { 14. } else { 12. } * 72. / 72.27;
                 let inner = rows_for(contents, a, x, width, paragraph_gap, page_height)?;
@@ -1055,7 +1169,9 @@ fn rows_for_aligned(
             Block::Numbering(_) | Block::Geometry(_) => {
                 return Err("unexpected nested page geometry")
             }
-            Block::PageBreak { recto } => rows.push(Row::PageBreak { recto: *recto }),
+            Block::ClearPage { recto } | Block::PageBreak { recto } => {
+                rows.push(Row::PageBreak { recto: *recto })
+            }
             Block::ParagraphBreak => {
                 let next = blocks[i + 1..]
                     .iter()
@@ -1431,6 +1547,45 @@ fn rows_for_aligned(
         i += 1;
     }
     Ok(rows)
+}
+
+/// Move page-only floats after the text but before a clear-page or section boundary.
+pub fn place_page_floats(blocks: Vec<Block>) -> Vec<Block> {
+    if !blocks.iter().any(|b| {
+        matches!(
+            b,
+            Block::Float {
+                page_only: true,
+                ..
+            }
+        )
+    }) {
+        return blocks;
+    }
+    let mut placed = Vec::with_capacity(blocks.len());
+    let mut queue = Vec::new();
+    let flush = |placed: &mut Vec<Block>, queue: &mut Vec<Block>| {
+        if !queue.is_empty() {
+            placed.push(Block::FloatPages(std::mem::take(queue)));
+        }
+    };
+    for block in blocks {
+        match block {
+            Block::Float {
+                page_only: true, ..
+            } => queue.push(block),
+            Block::ClearPage { .. }
+            | Block::Geometry(_)
+            | Block::Numbering(_)
+            | Block::TitlePage(_) => {
+                flush(&mut placed, &mut queue);
+                placed.push(block);
+            }
+            _ => placed.push(block),
+        }
+    }
+    flush(&mut placed, &mut queue);
+    placed
 }
 
 fn paginate(a: &Article) -> Result<(Vec<Page>, Vec<String>), &'static str> {

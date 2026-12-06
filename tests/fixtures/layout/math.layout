@@ -326,3 +326,17 @@ text 296.28 690.60 Times-Italic 9.96 "c"
 text 300.70 690.60 Times-Roman 9.96 " = "
 text 311.30 690.60 Times-Italic 9.96 "d"
 text 528.38 690.60 Times-Roman 9.96 "(1)"
+
+## cases
+page 612.00 x 792.00
+text 72.00 705.30 Times-Italic 9.96 "f"
+text 74.77 705.30 Times-Roman 9.96 "("
+text 78.09 705.30 Times-Italic 9.96 "x"
+text 82.51 705.30 Times-Roman 9.96 ") = "
+text 102.83 712.03 Times-Italic 9.96 "a"
+text 122.76 712.03 Times-Italic 9.96 "x"
+text 127.18 712.03 Times-Roman 9.96 " > 0"
+text 102.83 698.58 Times-Italic 9.96 "bb"
+text 122.76 698.58 Times-Italic 9.96 "x"
+text 127.18 698.58 Times-Roman 9.96 " = 0"
+text 96.43 700.70 Times-Roman 1.00 "{" axes 10.421 0.000 0.000 28.382

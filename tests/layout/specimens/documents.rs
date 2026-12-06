@@ -89,4 +89,11 @@ element_cases! {
 \begin{document}\stamp{Done}\end{document}";
     [current_option] => r"\documentclass[10pt]{article}\usepackage[alternate]{markers}
 \begin{document}\innerword\end{document}";
+    [local_class] => r"\documentclass[10pt,a4paper]{field}\begin{document}\sitename\end{document}";
+    [scoped_macro] => r"\documentclass{article}\def\flag#1{A#1}\begin{document}{\def\flag#1{B#1}\flag{x}} \flag{y}\end{document}";
+    [conditional_environment] => r"\documentclass{article}\newenvironment{entry}[1]{\textbf{#1}: }{ Done.}\begin{document}\begin{entry}{Signal}\ifnum 7>3 North\else South\fi\end{entry}\end{document}";
+    [pdf_info] => r"\documentclass{article}\pdfinfo{/Subject (Survey)}\begin{document}Survey\end{document}";
+    [text_ligatures] => r"\documentclass[10pt]{article}\usepackage{lmodern}\begin{document}office field flag\end{document}";
+    [font_selection] => r"\documentclass[10pt]{article}\usepackage{fontspec}\setmainfont{Latin Modern Roman}\begin{document}office field flag\end{document}";
+    [float_pages] => r"\documentclass{article}\begin{document}\pagenumbering{roman}See page \pageref{g}.\begin{figure}[p]Gauge\caption{Depth}\label{g}\end{figure}More text.\clearpage End.\end{document}";
 }
