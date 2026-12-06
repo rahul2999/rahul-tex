@@ -48,13 +48,13 @@ Load `fontspec` to select a text face.
 \setmainfont{Latin Modern Roman}
 ~~~
 
-Use a project-relative filename such as `\setmainfont{fonts/body.otf}` for reproducible builds. A named family selects available regular, bold and italic faces on the machine. Selecting a single file uses that face for all styles. The compiler embeds a searchable subset of static TrueType and CFF outlines. It shapes text with the selected font, including ligatures and contextual Arabic letters, and orders mixed-direction words within a line. Font coverage, script-specific line breaking and math typesetting have separate limits. Variable fonts and advanced selection options remain unsupported.
+Use a project-relative filename such as `\setmainfont{fonts/body.otf}` for reproducible builds. Named families use the available regular, bold, italic and bold italic faces. Latin Modern Roman is bundled. Other family names depend on the machine. Selecting a single file uses that face for these styles. The compiler embeds a searchable subset of static TrueType and CFF outlines. For text outside the bundled Latin repertoire, choose a face that contains the required glyphs. The compiler shapes the selected font, including ligatures and contextual Arabic letters, and orders mixed-direction words within a line. Font coverage, script-specific line breaking and math typesetting have separate limits. Variable fonts and advanced selection options remain unsupported.
 
 ### Local classes, macros and environments
 
 A project-local `.cls` can declare options, forward them with `\PassOptionsToClass`, and inherit from another local class or a supported built-in class through `\LoadClass` or `\LoadClassWithOptions`. The CLI reports cycles and includes the resolved classes in its JSON input list. Only supported commands can run inside class and style files.
 
-The definition `\def\pair#1,#2;{#1 and #2}` takes two delimited arguments. Definitions inside a group are local to that group. Integer conditionals accept signed decimal operands, `<`, `=` or `>`, and nested branches, as in `\ifnum 3>2 yes\else no\fi`. `\newenvironment` and `\renewenvironment` support arguments, an optional first-argument default and begin/end code.
+The definition `\def\pair#1,#2;{#1 and #2}` takes two delimited arguments. Definitions inside a group are local to that group. Integer conditionals accept signed decimal operands, `<`, `=` or `>`, and nested branches, as in `\ifnum 3>2 yes\else no\fi`. `\newenvironment` supports arguments, an optional first-argument default and begin/end code.
 
 To set PDF document properties, use `\pdfinfo{/Title (Survey) /Subject (Field readings)}`. Supported keys are Title, Author, Subject, Keywords and Creator. The producer field records the compiler version.
 
@@ -62,7 +62,7 @@ To set PDF document properties, use `\pdfinfo{/Title (Survey) /Subject (Field re
 
 `rahul-tex check <source>` parses, resolves references and lays out the document without writing a PDF. `check` accepts the same `--project-root` as `build`. Use `--` before a source path that starts with a dash.
 
-Add `--json` to either command to print one JSON object on standard output. A successful result has `ok: true`, an empty `diagnostics` array, and a `pdf` path for a build or `null` for a check. The `inputs` array lists the project version pin when present, along with the source and bibliography files read during parsing, including on a partial parse. These paths let editors associate chapters with their main document. Compiler logs go to standard error.
+Add `--json` to either command to print one JSON object on standard output. A successful result has `ok: true`, an empty `diagnostics` array, and a `pdf` path for a build or `null` for a check. The `inputs` array lists the project version pin when present, along with the source, class, package, bibliography and project font files read during compilation, including on a partial parse. These paths let editors associate chapters with their main document. Compiler logs go to standard error.
 
 A compilation error exits with code 1 and returns `ok: false`, `pdf: null` and a diagnostic with `file`, `message` and `category` (`input`, `version`, `source`, `layout` or `output`). Source locations include one-based `line` and `column`, counting Unicode scalar values. A successful command exits with code 0. Invalid CLI arguments print usage on standard error and exit with code 2.
 

@@ -1,0 +1,348 @@
+{
+  "runner_sha256": "e05f52b9fa8b5dd43f701ba87b03d3ec6d567273d6be4300982a1ffa8f7f0a93",
+  "measured_at_utc": "2026-12-06T00:32:24+00:00",
+  "os": "Darwin",
+  "os_version": "27.2.1",
+  "architecture": "arm64",
+  "cpu": "arm",
+  "python": "3.9.6",
+  "suite": "scale",
+  "runs": 7,
+  "warmups": 1,
+  "versions": {
+    "rahul-tex": "rahul-tex 0.1.0-dev",
+    "pdflatex": "pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)",
+    "tectonic": "Tectonic 0.17.0",
+    "typst": "typst 0.15.1 (9dfd3a08)"
+  },
+  "poppler": "pdfinfo version 26.11.0",
+  "cases": {
+    "sheets-50": {
+      "source_sha256": {
+        "tex": "ccf37efbc3c1549e11a17ced044d9c0031744a914af34ea372171d6844962b65",
+        "typ": "2cd68f019be4be99153319f33ca14f000e80f44bfa40ed5d8fb4bf0add3cb749"
+      },
+      "words": 8036,
+      "engines": {
+        "rahul-tex": {
+          "elapsed_ns": [
+            13364416,
+            13275583,
+            12311292,
+            12555959,
+            12235209,
+            13292584,
+            12286709
+          ],
+          "pdf_bytes_min": 80284,
+          "pdf_bytes_max": 80284,
+          "pages": [
+            50
+          ],
+          "median_pages_per_second": 3982.1729268150684,
+          "verified_pages_per_build": 50
+        },
+        "pdflatex": {
+          "elapsed_ns": [
+            105016000,
+            108320250,
+            104919542,
+            105209667,
+            105769375,
+            104717959,
+            105828250
+          ],
+          "pdf_bytes_min": 130532,
+          "pdf_bytes_max": 130532,
+          "pages": [
+            50
+          ],
+          "median_pages_per_second": 475.2415003841805,
+          "verified_pages_per_build": 50
+        },
+        "tectonic": {
+          "elapsed_ns": [
+            129613750,
+            127706167,
+            130539416,
+            129792875,
+            129571375,
+            130449708,
+            129245666
+          ],
+          "pdf_bytes_min": 74795,
+          "pdf_bytes_max": 74795,
+          "pages": [
+            50
+          ],
+          "median_pages_per_second": 385.7615415031198,
+          "verified_pages_per_build": 50
+        },
+        "typst": {
+          "elapsed_ns": [
+            16555209,
+            16295667,
+            16317042,
+            16346042,
+            16432875,
+            16390708,
+            16381750
+          ],
+          "pdf_bytes_min": 188775,
+          "pdf_bytes_max": 188775,
+          "pages": [
+            50
+          ],
+          "median_pages_per_second": 3052.1769652204434,
+          "verified_pages_per_build": 50
+        }
+      }
+    },
+    "sheets-100": {
+      "source_sha256": {
+        "tex": "68b1f958b13d1f0fac749fbdb59e5b3a7130f1f5819875e28646bd06a1921424",
+        "typ": "e09760934dbd9a21a3b2f003417690de62aeedab2af3ba64a9ba99036ec45064"
+      },
+      "words": 16070,
+      "engines": {
+        "rahul-tex": {
+          "elapsed_ns": [
+            17552750,
+            18359125,
+            17563000,
+            17587583,
+            17463666,
+            17432375,
+            17583250
+          ],
+          "pdf_bytes_min": 149055,
+          "pdf_bytes_max": 149055,
+          "pages": [
+            100
+          ],
+          "median_pages_per_second": 5693.788077207767,
+          "verified_pages_per_build": 100
+        },
+        "pdflatex": {
+          "elapsed_ns": [
+            126276292,
+            126281709,
+            126493333,
+            125322084,
+            125769792,
+            125859541,
+            128105792
+          ],
+          "pdf_bytes_min": 181094,
+          "pdf_bytes_max": 181094,
+          "pages": [
+            100
+          ],
+          "median_pages_per_second": 791.914289025845,
+          "verified_pages_per_build": 100
+        },
+        "tectonic": {
+          "elapsed_ns": [
+            149495125,
+            148969500,
+            152881417,
+            150266917,
+            150086416,
+            149438875,
+            154906833
+          ],
+          "pdf_bytes_min": 137578,
+          "pdf_bytes_max": 137578,
+          "pages": [
+            100
+          ],
+          "median_pages_per_second": 666.2828166940837,
+          "verified_pages_per_build": 100
+        },
+        "typst": {
+          "elapsed_ns": [
+            23488583,
+            23567458,
+            24033416,
+            25947833,
+            23371958,
+            23820250,
+            24326708
+          ],
+          "pdf_bytes_min": 369267,
+          "pdf_bytes_max": 369267,
+          "pages": [
+            100
+          ],
+          "median_pages_per_second": 4198.108752007221,
+          "verified_pages_per_build": 100
+        }
+      }
+    },
+    "sheets-500": {
+      "source_sha256": {
+        "tex": "f52669906749b9feac0e652d6ed3102cf6de789a427ae1a9bf2a5fb7425fea6a",
+        "typ": "28207d31ea8e8686a7724230645df806790a07bb40bf9f6f6f7f18dfda2725f1"
+      },
+      "words": 80358,
+      "engines": {
+        "rahul-tex": {
+          "elapsed_ns": [
+            57552583,
+            58436458,
+            53571208,
+            64090333,
+            56564708,
+            56723291,
+            56539167
+          ],
+          "pdf_bytes_min": 699273,
+          "pdf_bytes_max": 699273,
+          "pages": [
+            500
+          ],
+          "median_pages_per_second": 8814.721275604406,
+          "verified_pages_per_build": 500
+        },
+        "pdflatex": {
+          "elapsed_ns": [
+            294025167,
+            325228667,
+            296333000,
+            292896541,
+            291808042,
+            294987958,
+            300869250
+          ],
+          "pdf_bytes_min": 586965,
+          "pdf_bytes_max": 586965,
+          "pages": [
+            500
+          ],
+          "median_pages_per_second": 1694.9844440768663,
+          "verified_pages_per_build": 500
+        },
+        "tectonic": {
+          "elapsed_ns": [
+            329435875,
+            330206250,
+            328998125,
+            339387625,
+            318860000,
+            322191000,
+            320809666
+          ],
+          "pdf_bytes_min": 641657,
+          "pdf_bytes_max": 641657,
+          "pages": [
+            500
+          ],
+          "median_pages_per_second": 1519.7655001833216,
+          "verified_pages_per_build": 500
+        },
+        "typst": {
+          "elapsed_ns": [
+            79180250,
+            85261584,
+            79391458,
+            80666833,
+            80395667,
+            81078042,
+            79582291
+          ],
+          "pdf_bytes_min": 1809727,
+          "pdf_bytes_max": 1809727,
+          "pages": [
+            500
+          ],
+          "median_pages_per_second": 6219.240646389562,
+          "verified_pages_per_build": 500
+        }
+      }
+    },
+    "sheets-1000": {
+      "source_sha256": {
+        "tex": "29bc07d8c238e74b2f3cf92559a3acee74c17cf9af2ed963a76df691252bc402",
+        "typ": "e74d1ec8f75b8bf74ffbeae7391459468629653dfa7e0897a0a3bd0e5e627d08"
+      },
+      "words": 160715,
+      "engines": {
+        "rahul-tex": {
+          "elapsed_ns": [
+            103736167,
+            105338208,
+            104115791,
+            105735375,
+            103996917,
+            105191625,
+            105446250
+          ],
+          "pdf_bytes_min": 1389020,
+          "pdf_bytes_max": 1389020,
+          "pages": [
+            1000
+          ],
+          "median_pages_per_second": 9506.460233882688,
+          "verified_pages_per_build": 1000
+        },
+        "pdflatex": {
+          "elapsed_ns": [
+            504406291,
+            508749250,
+            507997375,
+            503489334,
+            503146958,
+            510281958,
+            525863583
+          ],
+          "pdf_bytes_min": 1094495,
+          "pdf_bytes_max": 1094495,
+          "pages": [
+            1000
+          ],
+          "median_pages_per_second": 1968.5141089557796,
+          "verified_pages_per_build": 1000
+        },
+        "tectonic": {
+          "elapsed_ns": [
+            600007750,
+            535617250,
+            535138833,
+            535882625,
+            535108167,
+            537320500,
+            542257416
+          ],
+          "pdf_bytes_min": 1268402,
+          "pdf_bytes_max": 1268402,
+          "pages": [
+            1000
+          ],
+          "median_pages_per_second": 1866.080282039374,
+          "verified_pages_per_build": 1000
+        },
+        "typst": {
+          "elapsed_ns": [
+            155306584,
+            152049959,
+            160070875,
+            150537625,
+            149763375,
+            152798875,
+            152712167
+          ],
+          "pdf_bytes_min": 3661344,
+          "pdf_bytes_max": 3661344,
+          "pages": [
+            1000
+          ],
+          "median_pages_per_second": 6548.266714072625,
+          "verified_pages_per_build": 1000
+        }
+      }
+    }
+  },
+  "rahul_tex_binary_bytes": 3627008,
+  "rahul_tex_compiler_commit": "4909deb38186107b2f55a5f7cfdf14e9fcea3031",
+  "rahul_tex_binary_sha256": "ff5db664b7197d73a92560d2d5e33c40f92c37ca0d82cd4aa32518b47f778c55"
+}

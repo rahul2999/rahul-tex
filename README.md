@@ -56,7 +56,7 @@ Starting with the first published release, upgrades must preserve supported docu
 
 ## Project resources
 
-- [Benchmarks](benchmarks/README.md) report end-to-end build times, PDF sizes, tool versions and raw samples.
+- [Benchmarks](benchmarks/README.md) report end-to-end build times, throughput and checked PDF output from short articles through 1,000-page survey volumes.
 - [Tests](tests/README.md) explain how to check the positions of elements in the emitted PDF.
 - [Contributing](CONTRIBUTING.md) covers development setup, verification and pull requests.
 - [Design and roadmap](docs/design.md), [release procedure](docs/releases.md) and [changelog](CHANGELOG.md) describe project direction and distribution.
