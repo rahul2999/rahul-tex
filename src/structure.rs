@@ -265,10 +265,12 @@ pub(crate) fn alphabetic(mut number: usize) -> String {
     }
     digits.into_iter().rev().collect()
 }
-pub fn item_number(levels: &[usize], at: usize) -> Result<(String, String)> {
+pub fn item_number(levels: &[i64], at: usize) -> Result<(String, String)> {
     let mut reference = String::new();
     let mut marker = String::new();
     for (depth, &number) in levels.iter().enumerate() {
+        let number =
+            usize::try_from(number).map_err(|_| Error::new(at, "invalid enumerate counter"))?;
         let value = match depth {
             0 => number.to_string(),
             1 | 3 if (1..=26).contains(&number) => {

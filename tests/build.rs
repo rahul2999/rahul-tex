@@ -158,7 +158,7 @@ fn rejects_unknown_source_extension() {
     let project = Project::new();
     let result = project.build("hello.txt", TEX);
     assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("expected a .tex or .rv source"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("expected a .tex, .rv or .md source"));
 }
 
 #[cfg(unix)]

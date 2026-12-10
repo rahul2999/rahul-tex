@@ -8,6 +8,7 @@ mod hyphenation;
 mod icons;
 mod input;
 mod layout;
+mod markdown;
 mod package_cache;
 mod package_downloads;
 #[cfg(test)]
@@ -30,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str =
-    "Usage: rahul-tex <build|check> [--json] [--project-root <directory>] [--registry <https-url>]... <document.tex|document.rv>\nBuild writes a PDF beside the source. Check validates without writing a PDF.\nRepeat --registry to set the lookup order, or set RAHUL_TEX_REGISTRIES to comma-separated HTTPS registry URLs.\nUse --licenses for bundled asset notices.";
+    "Usage: rahul-tex <build|check> [--json] [--project-root <directory>] [--registry <https-url>]... <document.tex|document.rv|document.md>\n       rahul-tex export-tex [--] <document.md>\nThe export-tex command writes editable LaTeX to standard output.\nBuild writes a PDF beside the source. Check validates without writing a PDF.\nRepeat --registry to set the lookup order, or set RAHUL_TEX_REGISTRIES to comma-separated HTTPS registry URLs.\nUse --licenses for bundled asset notices.";
 
 fn save_pdf(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // A sibling temporary file keeps the final rename on the same filesystem.
@@ -79,20 +80,26 @@ fn compile(
 ) -> Result<Option<PathBuf>, Diagnostic> {
     let path = options.source;
     let ext = path.extension().and_then(OsStr::to_str).unwrap_or("");
-    if !["tex", "rv"]
+    if !["tex", "rv", "md"]
         .iter()
         .any(|item| ext.eq_ignore_ascii_case(item))
     {
         return Err(Diagnostic::file(
             "input",
             path,
-            "expected a .tex or .rv source",
+            "expected a .tex, .rv or .md source",
         ));
     }
     let (source_dir, root) =
         input::project_dirs(path, options.root).map_err(|e| Diagnostic::file("input", path, e))?;
     version::check_project(&source_dir, options.root.map(|_| root.as_path()), inputs)?;
-    let source = read_entry(path).map_err(|e| Diagnostic::file("input", path, e))?;
+    let bytes = read_entry(path).map_err(|e| Diagnostic::file("input", path, e))?;
+    let (source, markdown) = if ext.eq_ignore_ascii_case("md") {
+        let mut doc = markdown::convert(path, &bytes)?;
+        (std::mem::take(&mut doc.tex).into_bytes(), Some(doc))
+    } else {
+        (bytes, None)
+    };
     let mut previous = std::collections::BTreeMap::new();
     let mut pass = 0;
     let mut input = input::Input::new(path, source, source_dir, root)
@@ -106,7 +113,16 @@ fn compile(
             inputs.sort_unstable();
             inputs.dedup();
         }
-        let mut article = parsed.map_err(|error| input.diagnostic(error))?;
+        let mut article = parsed.map_err(|error| {
+            let offset = error.offset;
+            let mut diagnostic = input.diagnostic(error);
+            if diagnostic.path == path {
+                if let Some(doc) = &markdown {
+                    diagnostic.location = Some(doc.location(offset));
+                }
+            }
+            diagnostic
+        })?;
         let pages = layout::contents::typeset(&mut article)
             .map_err(|msg| Diagnostic::file("layout", path, msg))?;
         let refs = &article.page_refs;
@@ -199,6 +215,25 @@ impl<'a> Options<'a> {
     }
 }
 
+fn export_tex(path: &Path) -> Result<(), Diagnostic> {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+    {
+        return Err(Diagnostic::file(
+            "input",
+            path,
+            "export-tex expects a .md source",
+        ));
+    }
+    let source = read_entry(path).map_err(|e| Diagnostic::file("input", path, e))?;
+    let doc = markdown::convert(path, &source)?;
+    io::stdout()
+        .lock()
+        .write_all(doc.tex.as_bytes())
+        .map_err(|e| Diagnostic::file("output", path, e))
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
@@ -219,10 +254,26 @@ fn main() -> ExitCode {
                 "\n",
                 include_str!("../assets/font-library-licenses.txt"),
                 "\n",
-                include_str!("../assets/package-loader-licenses.txt")
+                include_str!("../assets/package-loader-licenses.txt"),
+                "\n",
+                include_str!("../assets/markdown-licenses.txt")
             )
         ),
         [arg] if arg == "--version" => println!("rahul-tex {}", env!("CARGO_PKG_VERSION")),
+        [cmd, args @ ..] if cmd == "export-tex" => {
+            let source = match args {
+                [source] if !source.to_string_lossy().starts_with('-') => source,
+                [flag, source] if flag == "--" => source,
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                }
+            };
+            if let Err(error) = export_tex(Path::new(source)) {
+                eprintln!("{error}");
+                return ExitCode::FAILURE;
+            }
+        }
         [cmd, args @ ..] if cmd == "build" || cmd == "check" => {
             let Some(options) = Options::parse(args) else {
                 eprintln!("{USAGE}");

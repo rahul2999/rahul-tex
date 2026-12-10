@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Build or check UTF-8 Markdown reports with the CLI and preview them in VS Code. The new `export-tex` command writes editable LaTeX. Markdown supports tables, equations, project images and citations from a local bibliography.
+- Added LaTeX support for quote and verbatim environments, text-mode backslash, tilde and caret commands, and setting the active ordered list counter.
+
 ## 0.1.0 - 2026-12-06
 
 - Open PDF previews refresh when an included graphic or project font changes on disk. A manual preview shares a running save build for the same revision.

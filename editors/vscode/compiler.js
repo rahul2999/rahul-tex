@@ -66,7 +66,7 @@ async function runCompiler(kind, main, root, setting, signal, registries = [], c
       try { result = JSON.parse(stdout); } catch { /* Explain incompatible installations below. */ }
       const valid = result && result.ok === !error && Array.isArray(result.inputs) && result.inputs.every(file => typeof file === 'string') && Array.isArray(result.diagnostics) &&
         result.diagnostics.every(d => d && typeof d.file === 'string' && typeof d.message === 'string') &&
-        (result.ok ? (kind === 'build' ? result.pdf === main.replace(/\.(tex|rv)$/i, '.pdf') : result.pdf === null) : result.diagnostics.length > 0);
+        (result.ok ? (kind === 'build' ? result.pdf === main.replace(/\.(tex|rv|md)$/i, '.pdf') : result.pdf === null) : result.diagnostics.length > 0);
       if (!valid) return reject(new CliSetupError('Unexpected compiler result. Check rahulTex.executablePath and use a CLI with check and --json support.'));
       resolve({ ...result, log: stderr.trim() });
     });

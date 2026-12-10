@@ -30,6 +30,19 @@ exports.run = async () => {
   await fs.writeFile(child.fsPath, 'Clear skies.');
   const settings = workspace.getConfiguration('rahulTex', main);
   await settings.update('executablePath', process.env.RAHUL_TEX_HOST_TEST_CLI, vscode.ConfigurationTarget.Global);
+  const md = Uri.file(path.join(root, 'memo.md'));
+  const mdPdf = path.join(root, 'memo.pdf');
+  await fs.writeFile(md.fsPath, '# Meeting notes\n\n**Decision** approved.');
+  const memo = await workspace.openTextDocument(md);
+  assert.equal(memo.languageId, 'markdown');
+  await window.showTextDocument(memo);
+  await commands.executeCommand('rahulTex.check');
+  await assert.rejects(fs.stat(mdPdf), { code: 'ENOENT' });
+  await commands.executeCommand('rahulTex.buildPreview');
+  assert.equal((await fs.readFile(mdPdf)).subarray(0, 5).toString(), '%PDF-');
+  await until(() => window.tabGroups.all.some(g => g.tabs.some(t =>
+    t.input instanceof vscode.TabInputCustom && t.input.uri.fsPath === mdPdf)), 'Markdown PDF preview');
+  await commands.executeCommand('workbench.action.closeAllEditors');
   const source = await workspace.openTextDocument(main);
   assert.equal(source.languageId, 'latex');
   await window.showTextDocument(source);

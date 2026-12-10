@@ -2,6 +2,8 @@
 
 Edit `.tex` and `.rv` files, check them locally, and open the compiled PDF beside the source. Both extensions use VS Code’s LaTeX highlighting, bracket matching and commenting commands.
 
+The development CLI and extension also check and preview saved `.md` reports. Markdown uses its usual editor highlighting. Run **Rahul TeX: Build and Preview** to open the PDF. [Markdown guide](../../docs/guides/markdown.md)
+
 ## Install and build
 
 1. Use desktop VS Code 1.149 or later with the built-in LaTeX and PDF Preview extensions enabled.

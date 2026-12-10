@@ -32,15 +32,19 @@ To run from a checkout, use `cargo build --release --locked`. The executable is 
 
 ## Build or check a project
 
+Source builds after v0.1.0 can also compile Markdown to PDF or export an editable LaTeX article. [Write a report in Markdown](docs/guides/markdown.md)
+
 | Task | Command |
 | --- | --- |
 | Write a PDF beside the main source | `rahul-tex build main.rv` |
+| Build a Markdown report (source build) | `rahul-tex build report.md` |
+| Export editable LaTeX (source build) | `rahul-tex export-tex report.md > editable.tex` |
 | Check saved source, references and page layout | `rahul-tex check main.tex` |
 | Build a nested entry point using shared files under the current directory | `rahul-tex build --project-root . edition/main.tex` |
 | Read machine-readable diagnostics | `rahul-tex check --json main.tex` |
 | Show the version, command syntax or bundled asset licenses | `rahul-tex --version`, `rahul-tex --help`, `rahul-tex --licenses` |
 
-Point the CLI at the document containing `\documentclass`. A build replaces the sibling PDF only after successful compilation. A failed build preserves the last successful output. For automation, exit codes are `0` for success, `1` for compilation or I/O failure, and `2` for invalid invocation. [Diagnostic fields and project paths](docs/compatibility.md#checking-documents-and-reading-diagnostics)
+For a LaTeX project, point the CLI at the document containing `\documentclass`. A build replaces the sibling PDF only after successful compilation. A failed build preserves the last successful output. For automation, exit codes are `0` for success, `1` for compilation or I/O failure, and `2` for invalid invocation. [Diagnostic fields and project paths](docs/compatibility.md#checking-documents-and-reading-diagnostics)
 
 Use a `.rahul-tex-version` file to require an exact compiler version for a project. Every PDF records its compiler version in **Producer**, including the Git commit for development builds when available. [Version pins and PDF metadata](docs/reference/cli.md#pin-the-compiler-version)
 

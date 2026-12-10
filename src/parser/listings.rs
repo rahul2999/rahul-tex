@@ -162,7 +162,19 @@ impl Parser<'_> {
                 "supported listing languages are text and java",
             ));
         }
-        let text = self.input.listing(at)?;
+        self.listing_body(flow, style, at, "minted", &language, (numbers, frame))
+    }
+
+    pub(super) fn listing_body(
+        &mut self,
+        flow: &mut Flow,
+        style: Style,
+        at: usize,
+        env: &str,
+        language: &str,
+        (numbers, frame): (bool, bool),
+    ) -> Result<()> {
+        let text = self.input.listing(at, env)?;
         let mono = Style {
             face: Face::Mono,
             ..style
@@ -171,7 +183,11 @@ impl Parser<'_> {
         let mut lines = Vec::new();
         for line in text.lines() {
             let line = line.replace('\t', "    ");
-            if !line.bytes().all(|b| (32..=126).contains(&b)) {
+            if !line.chars().all(|c| {
+                c.is_ascii_graphic()
+                    || c == ' '
+                    || (env == "verbatim" && crate::fonts::extended(c).is_some())
+            }) {
                 return Err(Error::new(at, "expected printable ASCII in listing"));
             }
             let mut glyphs = Vec::new();

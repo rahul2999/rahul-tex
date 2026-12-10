@@ -314,6 +314,7 @@ pub enum Block {
     AuthorBreak,
     Center(Vec<Block>),
     FixedBox(crate::graphics::Extent, bool, Vec<Block>),
+    Quote(Vec<Block>),
     LetterIndent(Vec<Block>),
     Item(Option<String>, Option<crate::color::Rgb>),
     Mini(f64, Vec<Block>),
@@ -1416,6 +1417,19 @@ fn rows_for_aligned(
                 {
                     rows.push(Row::Gap(0.5 * a.font_size(r"\normalsize")));
                 }
+            }
+            Block::Quote(contents) => {
+                let inset = (2. * a.font_size(r"\normalsize")).min(width * 0.15);
+                rows.push(Row::Gap(paragraph_gap));
+                rows.extend(rows_for(
+                    contents,
+                    a,
+                    x + inset,
+                    width - 2. * inset,
+                    paragraph_gap,
+                    page_height,
+                )?);
+                rows.push(Row::Gap(paragraph_gap));
             }
             Block::LetterIndent(contents) => {
                 rows.extend(rows_for(

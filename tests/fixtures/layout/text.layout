@@ -433,3 +433,27 @@ page 612.00 x 792.00
 destination section0 page 1
 bookmark "Start" -> section0
 text 72.00 710.04 Times-Roman 9.96 "Left"
+
+## quote
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Before"
+text 91.92 698.08 Times-Roman 9.96 "Indented words."
+text 72.00 686.13 Times-Roman 9.96 "After"
+
+## textasciicircum
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L^R"
+
+## textasciitilde
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L~R"
+
+## textbackslash
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "L\\R"
+
+## verbatim
+page 612.00 x 792.00
+text 72.00 710.04 Times-Roman 9.96 "Before"
+text 72.00 698.08 Courier 9.96 "  100% \\literal{}"
+text 72.00 686.13 Times-Roman 9.96 "After"
