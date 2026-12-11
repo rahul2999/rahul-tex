@@ -85,7 +85,7 @@
       "editor/title": [
         {
           "command": "rahulTex.buildPreview",
-          "when": "editorLangId == latex && (resourceScheme == file || resourceScheme == untitled) && isWorkspaceTrusted",
+          "when": "(editorLangId == latex || (editorLangId == markdown && resourceExtname =~ /^\\.md$/i)) && (resourceScheme == file || resourceScheme == untitled) && isWorkspaceTrusted",
           "group": "navigation"
         }
       ]
@@ -128,7 +128,7 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Main .tex or .rv file relative to this workspace folder. Leave empty to build the active root document."
+          "description": "Main .tex, .rv or .md file relative to this workspace folder. Leave empty to build the active root document."
         }
       }
     }

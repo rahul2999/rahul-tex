@@ -320,3 +320,11 @@ text 72.00 621.12 LMRoman12-Bold 24.79 "Chapter 1"
 text 72.00 564.09 LMRoman12-Bold 24.79 "Next"
 text 72.00 502.56 LMRoman12-Regular 11.96 "Body"
 text 303.07 42.11 LMRoman12-Regular 11.96 "1"
+
+## setcounter
+page 612.00 x 792.00
+text 86.80 700.82 LMRoman12-Regular 11.96 "4."
+text 101.89 700.82 LMRoman12-Regular 11.96 "Four"
+text 86.80 679.15 LMRoman12-Regular 11.96 "5."
+text 101.89 679.15 LMRoman12-Regular 11.96 "Five"
+text 303.07 42.11 LMRoman12-Regular 11.96 "1"

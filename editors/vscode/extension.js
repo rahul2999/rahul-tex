@@ -7,8 +7,8 @@ const fs = require('node:fs/promises');
 const { scan, MAX_CHARS } = require('./lint');
 const { within, workspacePath, characterOffset, runCompiler, CliSetupError, isVersionPin } = require('./compiler');
 
-const sourceFile = name => /\.(tex|rv)$/i.test(name);
-const inputFile = name => isVersionPin(name) || /\.(tex|rv|sty|cls|bib|bst)$/i.test(name);
+const sourceFile = name => /\.(tex|rv|md)$/i.test(name);
+const inputFile = name => isVersionPin(name) || /\.(tex|rv|md|sty|cls|bib|bst)$/i.test(name);
 const config = uri => vscode.workspace.getConfiguration('rahulTex', uri);
 const folderOf = uri => vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
 const debounceMs = 180;
@@ -67,20 +67,20 @@ function activate(context) {
     const setting = config(uri).get('mainFile');
     if (!folder || !setting) return undefined;
     const main = path.resolve(folder, setting);
-    if (!within(folder, main) || !sourceFile(main)) throw new Error('rahulTex.mainFile must name a .tex or .rv file in this workspace folder.');
+    if (!within(folder, main) || !sourceFile(main)) throw new Error('rahulTex.mainFile must name a .tex, .rv or .md file in this workspace folder.');
     return main;
   }
 
   async function selectMain(uri) {
     const folder = folderOf(uri);
     const files = await window.showOpenDialog({
-      title: 'Select Main TeX Document', canSelectMany: false,
+      title: 'Select Main Document', canSelectMany: false,
       defaultUri: Uri.file(folder || path.dirname(uri.fsPath)),
-      filters: { 'TeX source': ['tex', 'rv'] }
+      filters: { 'Document source': ['tex', 'rv', 'md'] }
     });
     if (!files?.length) return;
     const file = files[0].fsPath;
-    if (!sourceFile(file) || (folder && !within(folder, file))) throw new Error('Select a .tex or .rv document in this workspace folder.');
+    if (!sourceFile(file) || (folder && !within(folder, file))) throw new Error('Select a .tex, .rv or .md document in this workspace folder.');
     if (folder) {
       const relative = path.relative(folder, file).split(path.sep).join('/');
       await config(uri).update('mainFile', relative, workspace.workspaceFolders.length > 1 ?
@@ -92,6 +92,7 @@ function activate(context) {
   async function findMain(doc, ask) {
     const selected = mainSetting(doc.uri);
     if (selected) return selected;
+    if (/\.md$/i.test(doc.fileName)) return doc.fileName;
     if (sourceFile(doc.fileName)) {
       // Only inspect the preamble when identifying an entry point.
       const end = doc.positionAt(Math.min(64 * 1024, doc.offsetAt(doc.lineAt(doc.lineCount - 1).range.end)));
@@ -251,6 +252,8 @@ function activate(context) {
 
   async function saved(doc) {
     if (!workspace.isTrusted || doc.uri.scheme !== 'file' || !inputFile(doc.fileName)) return;
+    // Markdown saves participate after a user selects or compiles the document.
+    if (/\.md$/i.test(doc.fileName) && !projects.has(doc.fileName) && mainSetting(doc.uri) !== doc.fileName) return;
     if (isVersionPin(doc.fileName)) {
       // A newly created pin is not yet in the compiler's list of known inputs.
       for (const state of projects.values()) {
@@ -385,12 +388,12 @@ function activate(context) {
     add(commands.registerCommand('rahulTex.' + id, async uri => {
       try {
         let doc = uri instanceof Uri ? await workspace.openTextDocument(uri) : window.activeTextEditor?.document;
-        if (doc?.isUntitled && doc.languageId === 'latex') {
+        if (doc?.isUntitled && ['latex', 'markdown'].includes(doc.languageId)) {
           if (!await doc.save()) return;
           doc = window.activeTextEditor?.document;
         }
         if (!doc || doc.uri.scheme !== 'file' || !inputFile(doc.fileName)) {
-          window.showInformationMessage('Open a saved .tex or .rv document, or a project input.');
+          window.showInformationMessage('Open a saved .tex, .rv or .md document, or a project input.');
           return;
         }
         return await handler(doc);

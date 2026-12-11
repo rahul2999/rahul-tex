@@ -51,7 +51,7 @@ struct Parser<'a> {
     downloads: &'a mut crate::package_downloads::Downloads,
     article: Article,
     structure: crate::structure::Structure,
-    enumerations: Vec<usize>,
+    enumerations: Vec<i64>,
     bibliography_item: usize,
     current_geometry: Option<crate::article::Geometry>,
     saved_geometry: HashMap<String, crate::article::Geometry>,
@@ -1536,6 +1536,19 @@ impl Parser<'_> {
                             inner.flush();
                             flow.block(Block::FixedBox(width, center, inner.blocks));
                         }
+                        "quote" => {
+                            self.nested(&mut inner, style, &env, depth + 1)?;
+                            inner.flush();
+                            flow.block(Block::Quote(inner.blocks));
+                        }
+                        "verbatim" => self.listing_body(
+                            flow,
+                            style,
+                            t.at,
+                            "verbatim",
+                            "text",
+                            (false, false),
+                        )?,
                         "minted" if self.article.minted => self.listing(flow, style, t.at)?,
                         "figure" | "table" => {
                             use crate::layout::contents::Kind;
@@ -1629,6 +1642,28 @@ impl Parser<'_> {
                         }
                     }
                 }
+                r"\setcounter" if end == "enumerate" => {
+                    let name = self.input.argument()?;
+                    let current =
+                        ["enumi", "enumii", "enumiii", "enumiv"][self.enumerations.len() - 1];
+                    if name != current {
+                        return Err(Error::new(t.at, "expected the active enumerate counter"));
+                    }
+                    let value =
+                        self.input.argument()?.trim().parse::<i32>().map_err(|_| {
+                            Error::new(t.at, "expected an integer enumerate counter")
+                        })?;
+                    if current == "enumiii" && value > 3999 {
+                        return Err(Error::new(t.at, "Roman enumerate start exceeds 3999"));
+                    }
+                    if value < -1 {
+                        return Err(Error::new(
+                            t.at,
+                            "expected enumerate counter of -1 or greater",
+                        ));
+                    }
+                    *self.enumerations.last_mut().expect("enumerate counter") = i64::from(value);
+                }
                 "\\item" if matches!(end, "itemize" | "enumerate") => {
                     if self.input.peek() == "["
                         || (self.article.class == Class::Beamer && self.input.peek() == "<")
@@ -1662,6 +1697,14 @@ impl Parser<'_> {
                         t.at,
                     )?;
                     flow.text.push(icon);
+                }
+                r"\textbackslash" | r"\textasciicircum" | r"\textasciitilde" => {
+                    let c = match self.input.text(t) {
+                        r"\textbackslash" => '\\',
+                        r"\textasciicircum" => '^',
+                        _ => '~',
+                    };
+                    flow.text.push(Glyph::new(c, style));
                 }
                 "\\%" | "\\$" | "\\#" | "\\&" | "\\_" | "\\{" | "\\}" => flow
                     .text

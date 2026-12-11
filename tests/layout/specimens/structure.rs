@@ -1,4 +1,5 @@
 element_cases! {
+    [setcounter] => r"\begin{enumerate}\setcounter{enumi}{3}\item Four\item Five\end{enumerate}";
     [chapter] => r"\chapter{Heading}Body";
     [appendix] => r"\appendix\chapter{Notes}Body";
     [tableofcontents] => r"\tableofcontents\chapter[Short]{Long}\section{Part}Body";

@@ -1,21 +1,25 @@
 # Command-line reference
 
+Markdown input and `export-tex` are available in source builds after v0.1.0. [Markdown guide](../guides/markdown.md)
+
 ## Commands
 
 ```text
 rahul-tex build [--json] [--project-root <directory>] [--registry <https-url>]... <source>
 rahul-tex check [--json] [--project-root <directory>] [--registry <https-url>]... <source>
+rahul-tex export-tex [--] <document.md>
 ```
 
 | Command | Result |
 | --- | --- |
-| `build` | Parses and lays out a saved `.tex` or `.rv` file and writes a sibling PDF. On success, prints the output path. |
+| `build` | Parses and lays out a saved `.tex`, `.rv` or `.md` file and writes a sibling PDF. On success, prints the output path. |
 | `check` | Runs the parser and layout checks. On success, exits quietly and leaves the output file alone. |
+| `export-tex` | Converts a UTF-8 Markdown file into a complete LaTeX document on standard output. |
 | `--help` or `-h` | Prints command syntax. |
 | `--version` | Prints the installed CLI version. |
 | `--licenses` | Prints notices for bundled libraries, fonts and other assets. |
 
-The main source may be up to 16 MiB, with a separate 4 MiB budget for included text. Both commands report an input diagnostic if the main file exceeds the limit.
+The main source may be up to 16 MiB, with a separate 4 MiB budget for included text. The CLI reports an input diagnostic if the main file exceeds the limit.
 
 ## Options
 
@@ -33,7 +37,7 @@ rahul-tex check --json -- -draft.tex
 
 ## Package registries
 
-Both commands accept an ordered list of HTTPS registries. For a single invocation, pass one `--registry` per mirror.
+Build and check accept an ordered list of HTTPS registries. For a single invocation, pass one `--registry` per mirror.
 
 ```sh
 rahul-tex build --registry https://mirrors.ibiblio.org/CTAN --registry https://ctan.math.illinois.edu main.tex

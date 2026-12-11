@@ -14,6 +14,8 @@ rahul-tex build main.tex
 
 The CLI writes `main.pdf` beside the source. It accepts `.tex` and `.rv` files, resolves supported references and bibliography entries, and keeps the last successful PDF if a later build fails.
 
+Source builds after v0.1.0 also build Markdown reports and export editable LaTeX. [Build a PDF from Markdown](guides/markdown.md)
+
 ## Work with a project
 
 <div class="grid cards" markdown>

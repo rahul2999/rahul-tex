@@ -774,7 +774,7 @@ impl Input {
         Ok(tokens)
     }
     /// Read verbatim lines from this source without expanding or executing their contents.
-    pub fn listing(&mut self, at: usize) -> Result<String> {
+    pub fn listing(&mut self, at: usize, env: &str) -> Result<String> {
         let file_end = self
             .sources
             .iter()
@@ -785,9 +785,10 @@ impl Input {
             .find('\n')
             .ok_or_else(|| Error::new(at, "expected a listing on the next line"))?
             + 1;
+        let terminator = format!(r"\end{{{env}}}");
         let mut end = start;
         for line in src[start..].split_inclusive('\n') {
-            if line.trim() == r"\end{minted}" {
+            if line.trim() == terminator {
                 let marker = at + end + line.find('\\').unwrap();
                 let body = src[start..end].to_owned();
                 while self
@@ -801,14 +802,14 @@ impl Input {
                     return Err(Error::new(at, "verbatim listing must be literal source"));
                 }
                 self.expect(r"\end")?;
-                if self.argument()? != "minted" {
+                if self.argument()? != env {
                     return Err(Error::new(at, "invalid listing terminator"));
                 }
                 return Ok(body);
             }
             end += line.len();
         }
-        Err(Error::new(at, "unterminated minted listing"))
+        Err(Error::new(at, format!("unterminated {env} listing")))
     }
     pub fn link_target(&mut self) -> Result<String> {
         Ok(self

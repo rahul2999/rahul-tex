@@ -40,6 +40,7 @@ nav:
       - Installation: guides/installation.md
       - Build your first PDF: guides/first-pdf.md
   - Guides:
+      - Build a PDF from Markdown: guides/markdown.md
       - Multi-file projects: guides/projects.md
       - Edit and preview in VS Code: guides/vscode.md
   - Reference:

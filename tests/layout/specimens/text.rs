@@ -1,4 +1,13 @@
 element_cases! {
+    [textasciicircum] => r"L\textasciicircum{}R";
+    [textasciitilde] => r"L\textasciitilde{}R";
+    [textbackslash] => r"L\textbackslash{}R";
+    [verbatim] => r"Before
+\begin{verbatim}
+  100% \literal{}
+\end{verbatim}
+After";
+    [quote] => r"Before\begin{quote}Indented words.\end{quote}After";
     [textbf] => r"L\textbf{M}R";
     [textit] => r"L\textit{M}R";
     [emph] => r"L\emph{M}R";
